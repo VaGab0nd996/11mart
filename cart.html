@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pixel Supermarket - 购物车 | Shopping Cart</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="pb-12">
+
+  <header id="sharedHeader" class="sticky top-0 z-40 px-3 pt-3 pb-2"></header>
+
+  <main class="max-w-5xl mx-auto px-3 sm:px-4 pt-2">
+    <div class="pixel-box bg-[#FFFDF9] p-4 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b-3 border-dashed border-[#3B2848]/20">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
+            <span>🛒</span>
+            <span>购物清单 / Shopping Cart</span>
+          </h2>
+          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A]">核对商品数量与金额，选择会员折扣吧！</p>
+        </div>
+        <a href="scan.html" class="pixel-btn btn-yellow px-3.5 py-2 text-xs sm:text-sm">
+          ⬅️ Continue Shopping / 继续购物
+        </a>
+      </div>
+
+      <!-- 已选商品列表 -->
+      <div id="cartItemsList" class="divide-y-2 divide-dashed divide-[#E9D5FF] my-3"></div>
+
+      <!-- 空购物车状态 -->
+      <div id="emptyCartBox" class="hidden py-10 text-center">
+        <div class="text-5xl mb-3">🧺</div>
+        <p class="text-lg font-extrabold text-[#3B2848]">购物车空空如也 / Your cart is empty!</p>
+        <a href="scan.html" class="pixel-btn btn-pink px-5 py-2.5 mt-4">
+          去扫描商品 / Go Scan Items
+        </a>
+      </div>
+
+      <!-- 会员手机号码 + 折扣选择 + 价格汇总 -->
+      <div id="cartCheckoutSection" class="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 space-y-4">
+          <div class="pixel-box-sm bg-[#E0F2FE]/60 p-4">
+            <label for="memberPhoneInput" class="block text-sm font-extrabold text-[#0284C7] mb-1.5">
+              📱 Member Phone Number / 会员手机号码 <span class="text-xs font-normal text-gray-600">(选填 Optional)</span>
+            </label>
+            <input
+              type="tel"
+              id="memberPhoneInput"
+              oninput="updateMemberPhone(this.value)"
+              class="pixel-input w-full px-3.5 py-2.5 text-base"
+              placeholder="输入模拟会员手机号，如 13800138000"
+              maxlength="15"
+            />
+          </div>
+
+          <div class="pixel-box-sm bg-[#FEF9C3]/60 p-4">
+            <div class="text-sm font-extrabold text-[#CA8A04] mb-2.5">
+              🏷️ 选择折扣优惠 / Select Discount
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5" id="discountOptions">
+              <button type="button" data-disc="0" onclick="setDiscount(0)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black">原价</span>
+                <span class="text-xs font-bold text-gray-500">0% OFF</span>
+              </button>
+              <button type="button" data-disc="10" onclick="setDiscount(10)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black text-[#16A34A]">九折</span>
+                <span class="text-xs font-bold text-[#16A34A]">10% OFF</span>
+              </button>
+              <button type="button" data-disc="20" onclick="setDiscount(20)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black text-[#0284C7]">八折</span>
+                <span class="text-xs font-bold text-[#0284C7]">20% OFF</span>
+              </button>
+              <button type="button" data-disc="30" onclick="setDiscount(30)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black text-[#D95B8A]">七折</span>
+                <span class="text-xs font-bold text-[#D95B8A]">30% OFF</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5">
+          <div class="pixel-box-sm bg-[#FFD6E5]/40 p-5 flex flex-col justify-between h-full">
+            <div class="space-y-2.5 text-sm sm:text-base font-extrabold">
+              <div class="flex justify-between">
+                <span class="text-gray-600">Subtotal / 商品原价:</span>
+                <span id="cartSubtotal">$0.00</span>
+              </div>
+              <div class="flex justify-between text-[#7C4DFF]">
+                <span>Discount / 折扣比例:</span>
+                <span id="cartDiscountRate">0% OFF</span>
+              </div>
+              <div class="flex justify-between text-[#16A34A]">
+                <span>Discount Amount / 优惠金额:</span>
+                <span id="cartDiscountAmount">-$0.00</span>
+              </div>
+              <div class="border-t-2 border-dashed border-[#3B2848]/30 pt-3 flex justify-between items-baseline">
+                <span class="text-base sm:text-lg font-black text-[#3B2848]">Total / 应付金额:</span>
+                <span id="cartFinalTotal" class="text-2xl sm:text-3xl font-black text-[#D95B8A]">$0.00</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
+              <a href="scan.html" class="pixel-btn btn-white py-3 text-sm">
+                继续购物
+              </a>
+              <button onclick="proceedToPayment()" class="pixel-btn btn-mint py-3 text-sm sm:text-base">
+                💳 Proceed to Payment / 前往付款
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    function renderCart() {
+      const summary = CartEngine.getSummary();
+      const listEl = document.getElementById('cartItemsList');
+      const emptyBox = document.getElementById('emptyCartBox');
+      const checkoutSec = document.getElementById('cartCheckoutSection');
+
+      document.getElementById('memberPhoneInput').value = CartEngine.meta.memberPhone || '';
+
+      if (summary.list.length === 0) {
+        listEl.innerHTML = '';
+        emptyBox.classList.remove('hidden');
+        checkoutSec.classList.add('hidden');
+        return;
+      }
+
+      emptyBox.classList.add('hidden');
+      checkoutSec.classList.remove('hidden');
+
+      listEl.innerHTML = summary.list.map(item => `
+        <div class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-14 h-14 rounded-xl border-2 border-[#3B2848] p-1.5 shrink-0 flex items-center justify-center" style="background-color: ${item.bg};">
+              ${item.svg}
+            </div>
+            <div>
+              <div class="font-black text-base text-[#3B2848] flex items-center gap-2">
+                <span>${item.zh}</span>
+                <span class="text-xs font-extrabold text-[#7C4DFF]">${item.en}</span>
+              </div>
+              <div class="text-xs sm:text-sm font-bold text-gray-500 mt-0.5">
+                单价 / Unit: <span class="text-[#16A34A]">${CartEngine.formatCents(item.unitCents)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-5">
+            <div class="flex items-center gap-1.5">
+              <button onclick="changeQty('${item.id}', -1)" class="pixel-btn btn-white w-8 h-8 text-base">-</button>
+              <span class="w-8 text-center font-black text-base">${item.qty}</span>
+              <button onclick="changeQty('${item.id}', 1)" class="pixel-btn btn-white w-8 h-8 text-base">+</button>
+            </div>
+
+            <div class="w-20 text-right font-black text-base sm:text-lg text-[#D95B8A]">
+              ${CartEngine.formatCents(item.lineCents)}
+            </div>
+
+            <button onclick="deleteItem('${item.id}')" class="pixel-btn btn-pink px-2.5 py-1.5 text-xs" title="删除商品">
+              🗑️
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.disc-card').forEach(btn => {
+        const disc = parseInt(btn.dataset.disc, 10);
+        btn.classList.toggle('btn-yellow', disc === summary.discountRate);
+        btn.classList.toggle('btn-white', disc !== summary.discountRate);
+      });
+
+      document.getElementById('cartSubtotal').textContent = CartEngine.formatCents(summary.subtotalCents);
+      document.getElementById('cartDiscountRate').textContent = `${summary.discountRate}% OFF`;
+      document.getElementById('cartDiscountAmount').textContent = `-${CartEngine.formatCents(summary.discountCents)}`;
+      document.getElementById('cartFinalTotal').textContent = CartEngine.formatCents(summary.finalCents);
+    }
+
+    function changeQty(id, delta) {
+      SoundFX.playBeep();
+      const next = CartEngine.getItemQty(id) + delta;
+      if (next < 1) {
+        deleteItem(id);
+      } else {
+        CartEngine.setItemQty(id, next);
+        renderCart();
+      }
+    }
+
+    function deleteItem(id) {
+      SoundFX.playError();
+      CartEngine.removeItem(id);
+      SharedUI.showToast('🗑️ 已移除商品 / Item removed');
+      renderCart();
+    }
+
+    function updateMemberPhone(val) {
+      CartEngine.meta.memberPhone = val.trim();
+      CartEngine.save();
+    }
+
+    function setDiscount(rate) {
+      SoundFX.playAdd();
+      CartEngine.meta.discountPercent = rate;
+      CartEngine.save();
+      renderCart();
+    }
+
+    function proceedToPayment() {
+      if (CartEngine.getTotalCount() === 0) {
+        SoundFX.playError();
+        SharedUI.showToast('🛒 购物车为空，无法付款！');
+        return;
+      }
+      SoundFX.playBeep();
+      window.location.href = 'payment.html';
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      if (!SharedUI.initPage({ requireAuth: true })) return;
+      renderCart();
+    });
+  </script>
+</body>
+</html>

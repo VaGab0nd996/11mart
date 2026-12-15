@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pixel Supermarket - 员工登录 | Cashier Login</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+  <main class="max-w-lg w-full pixel-box bg-[#FFFDF9] p-6 sm:p-8 relative overflow-hidden">
+    <!-- 顶部像素超市遮阳棚装饰 -->
+    <div class="absolute top-0 left-0 right-0 h-5 flex">
+      <div class="flex-1 bg-[#FF85B3] border-b-2 border-r-2 border-[#3B2848]"></div>
+      <div class="flex-1 bg-[#FFFFFF] border-b-2 border-r-2 border-[#3B2848]"></div>
+      <div class="flex-1 bg-[#FF85B3] border-b-2 border-r-2 border-[#3B2848]"></div>
+      <div class="flex-1 bg-[#FFFFFF] border-b-2 border-r-2 border-[#3B2848]"></div>
+      <div class="flex-1 bg-[#FF85B3] border-b-2 border-r-2 border-[#3B2848]"></div>
+      <div class="flex-1 bg-[#FFFFFF] border-b-2 border-[#3B2848]"></div>
+    </div>
+
+    <div class="mt-4 flex justify-between items-center text-2xl select-none">
+      <span class="animate-twinkle">✨</span>
+      <span class="px-3 py-1 rounded-full bg-[#FEF9C3] border-2 border-[#3B2848] text-xs font-extrabold text-[#CA8A04]">
+        11 MART
+      </span>
+      <span class="animate-float">💖</span>
+    </div>
+
+    <div class="text-center mt-3 mb-6">
+      <h1 class="font-pixel text-xl sm:text-2xl md:text-3xl text-[#FF85B3] leading-relaxed" style="text-shadow: 3px 3px 0 #3B2848;">
+        XIANG YI'S<br/>SUPERMART
+      </h1>
+      <p class="mt-2 text-base sm:text-lg font-extrabold text-[#7C4DFF]">
+        🌸 依依的大苹果超市 🌸
+      </p>
+    </div>
+
+    <!-- 员工头像选择区 -->
+    <div class="mb-5">
+      <label class="block text-sm font-extrabold mb-2 text-center text-[#3B2848]">
+        选择小店长头像 / Choose Cashier Avatar
+      </label>
+      <div class="flex justify-center items-center gap-3 sm:gap-4" id="avatarSelector"></div>
+    </div>
+
+    <!-- 登录表单 -->
+    <form id="loginForm" class="space-y-4">
+      <div>
+        <label for="staffNameInput" class="block text-sm font-extrabold mb-1.5 text-[#3B2848]">
+          👩‍💼 员工姓名 / Staff Name <span class="text-[#FF85B3]">*</span>
+        </label>
+        <input
+          type="text"
+          id="staffNameInput"
+          class="pixel-input w-full px-4 py-3 text-base"
+          placeholder="请输入你的名字，例如：乐乐 / Lily"
+          maxlength="16"
+          autocomplete="off"
+        />
+      </div>
+
+      <div>
+        <label for="staffPassInput" class="block text-sm font-extrabold mb-1.5 text-[#3B2848]">
+          🔑 员工密码 / Password <span class="text-xs font-normal text-gray-500">(默认 1234)</span>
+        </label>
+        <input
+          type="password"
+          id="staffPassInput"
+          class="pixel-input w-full px-4 py-3 text-base"
+          placeholder="输入任意简单密码，如 1234"
+          value="1234"
+          maxlength="12"
+        />
+      </div>
+
+      <button type="submit" class="pixel-btn btn-pink w-full py-3.5 text-lg mt-2">
+        <span>🏪</span>
+        <span>Login / 登录上班</span>
+      </button>
+    </form>
+
+    <!-- 仓库管理员独立入口 -->
+    <div class="mt-3">
+      <a href="warehouse.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-sky w-full py-3 text-sm sm:text-base">
+        <span>📦</span>
+        <span>Warehouse / 仓库管理员（补货 · 调价 · 上下架）</span>
+      </a>
+    </div>
+
+    <!-- 历史星星与订单展示 -->
+    <div class="mt-5 pt-4 border-t-2 border-dashed border-[#E9D5FF] flex justify-around text-xs font-bold text-[#6B4C7A]">
+      <span>⭐ 累计星星：<strong id="loginTotalStars" class="text-[#CA8A04]">0</strong></span>
+      <span>🛍️ 累计收银：<strong id="loginTotalOrders" class="text-[#0284C7]">0</strong> 次</span>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    let selectedAvatarId = 'xiangyi_thumb';
+
+    function renderAvatars() {
+      const container = document.getElementById('avatarSelector');
+      container.innerHTML = ProductCatalog.AVATARS.map(av => {
+        const active = av.id === selectedAvatarId;
+        return `
+          <button type="button" onclick="chooseAvatar('${av.id}')"
+            class="flex flex-col items-center gap-1.5 group cursor-pointer focus:outline-none">
+            <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border-3 ${active ? 'border-[#FF85B3] scale-105 ring-4 ring-[#FFD6E5] shadow-md' : 'border-[#3B2848] opacity-90 hover:opacity-100'} overflow-hidden p-1 transition-all"
+              style="background-color: ${av.bg};" title="${av.label}">
+              ${av.svg}
+            </div>
+            <span class="text-xs font-extrabold ${active ? 'text-[#D95B8A]' : 'text-gray-600'}">${av.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function chooseAvatar(id) {
+      SoundFX.playBeep();
+      selectedAvatarId = id;
+      const avatarObj = ProductCatalog.AVATARS.find(a => a.id === id);
+      const nameInput = document.getElementById('staffNameInput');
+      if (avatarObj && avatarObj.defaultName && !nameInput.value.trim()) {
+        nameInput.value = avatarObj.defaultName;
+      }
+      renderAvatars();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      SharedUI.initPage({ requireAuth: false });
+
+      const rewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+      document.getElementById('loginTotalStars').textContent = rewards.stars;
+      document.getElementById('loginTotalOrders').textContent = rewards.orders;
+
+      const savedStaff = StorageManager.get(StorageManager.KEYS.STAFF, null);
+      const nameInput = document.getElementById('staffNameInput');
+      if (savedStaff) {
+        nameInput.value = savedStaff.name || '关相依';
+        if (savedStaff.avatarId && ProductCatalog.AVATARS.some(a => a.id === savedStaff.avatarId)) {
+          selectedAvatarId = savedStaff.avatarId;
+        }
+      } else {
+        nameInput.value = '关相依';
+      }
+
+      renderAvatars();
+
+      document.getElementById('loginForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nameInput = document.getElementById('staffNameInput');
+        const passInput = document.getElementById('staffPassInput');
+        const name = nameInput.value.trim();
+
+        if (!name) {
+          SoundFX.playError();
+          SharedUI.showToast('⚠️ 请输入员工姓名 / Please enter your name!');
+          nameInput.focus();
+          return;
+        }
+        if (!passInput.value.trim()) {
+          SoundFX.playError();
+          SharedUI.showToast('⚠️ 请输入密码 / Please enter password!');
+          passInput.focus();
+          return;
+        }
+
+        SoundFX.playSuccess();
+        StorageManager.set(StorageManager.KEYS.STAFF, { name, avatarId: selectedAvatarId });
+        window.location.href = 'scan.html';
+      });
+    });
+  </script>
+</body>
+</html>
