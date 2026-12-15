@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>XIANG YI'S SUPERMART - 结账成功 | Payment Successful</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="pb-12">
+
+  <header id="sharedHeader" class="sticky top-0 z-40 px-3 pt-3 pb-2"></header>
+
+  <main class="max-w-2xl mx-auto px-3 sm:px-4 pt-2">
+    <div class="pixel-box bg-[#FFFDF9] p-5 sm:p-8 text-center relative overflow-hidden">
+      <!-- 庆祝动画装饰 -->
+      <div class="flex justify-around items-center text-2xl sm:text-3xl mb-2 select-none">
+        <span class="animate-twinkle">⭐</span>
+        <span class="animate-float">💖</span>
+        <span class="animate-coin inline-block">🪙</span>
+        <span class="animate-float">🎉</span>
+        <span class="animate-twinkle">⭐</span>
+      </div>
+
+      <h2 class="font-pixel text-lg sm:text-2xl text-[#16A34A] leading-snug">
+        Payment Successful!
+      </h2>
+      <div class="text-xl sm:text-2xl font-black text-[#3B2848] mt-1">
+        付款成功！
+      </div>
+      <div class="mt-2 space-y-0.5 text-sm sm:text-base font-extrabold text-[#D95B8A]">
+        <p>Thank You! / 感谢光临！</p>
+        <p class="text-[#7C4DFF]">Welcome Again! / 欢迎再次光临！</p>
+      </div>
+
+      <!-- 星星奖励提示牌 -->
+      <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FEF9C3] border-3 border-[#3B2848] mt-4 shadow-xs">
+        <span class="text-xl animate-twinkle">⭐</span>
+        <span id="rewardEarnedText" class="text-xs sm:text-sm font-black text-[#CA8A04]">
+          太棒了！本次收银获得 +1 颗星星！
+        </span>
+      </div>
+
+      <!-- 交易小票 -->
+      <div class="receipt-paper max-w-md mx-auto my-6 text-left">
+        <div class="p-4 sm:p-5 space-y-2 text-xs sm:text-sm font-bold text-[#3B2848]">
+          <div class="text-center border-b-2 border-dashed border-[#3B2848]/30 pb-2 mb-2">
+            <div class="font-pixel text-xs text-[#FF85B3]">XIANG YI'S SUPERMART</div>
+            <div class="text-[11px] text-gray-500 mt-0.5">交易小票 / TRANSACTION RECEIPT</div>
+          </div>
+
+          <div class="flex justify-between">
+            <span class="text-gray-500">员工姓名 / Cashier:</span>
+            <span id="recStaffName" class="font-black">小店长</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-500">商品数量 / Total Items:</span>
+            <span id="recItemCount" class="font-black">0 件</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-500">塑料袋 / Plastic Bags:</span>
+            <span id="recBags" class="font-black">0 个 ($0.00)</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-500">会员号码 / Member:</span>
+            <span id="recMemberPhone" class="font-black">-</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-500">付款方式 / Method:</span>
+            <span id="recPayMethod" class="font-black text-[#0284C7]">Cash / 现金</span>
+          </div>
+
+          <div class="border-t-2 border-dashed border-[#3B2848]/30 my-2 pt-2 space-y-1.5">
+            <div class="flex justify-between">
+              <span class="text-gray-500">总金额(含袋) / Subtotal:</span>
+              <span id="recSubtotal">$0.00</span>
+            </div>
+            <div class="flex justify-between text-[#16A34A]">
+              <span>折扣金额 / Discount:</span>
+              <span id="recDiscount">-$0.00</span>
+            </div>
+            <div class="flex justify-between text-base font-black text-[#D95B8A] pt-1">
+              <span>最终付款金额 / Final Paid:</span>
+              <span id="recFinalTotal">$0.00</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-500">实际付款金额 / Amount Paid:</span>
+              <span id="recAmountPaid">$0.00</span>
+            </div>
+            <div class="flex justify-between text-[#16A34A] font-black">
+              <span>找零金额 / Change:</span>
+              <span id="recChange">$0.00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下一位顾客按钮 -->
+      <button onclick="startNewCustomer()" class="pixel-btn btn-pink w-full sm:w-auto px-8 py-3.5 text-base sm:text-lg">
+        <span>👋</span>
+        <span>New Customer / 下一位顾客</span>
+      </button>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    function startNewCustomer() {
+      SoundFX.playBeep();
+      SpeechManager.speakByMode('欢迎下一位顾客', 'Welcome next customer');
+      CartEngine.resetForNextCustomer();
+      StorageManager.remove(StorageManager.KEYS.LAST_RECEIPT);
+      window.location.href = 'scan.html';
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const staff = SharedUI.initPage({ requireAuth: true });
+      if (!staff) return;
+
+      const receipt = StorageManager.get(StorageManager.KEYS.LAST_RECEIPT, null);
+      if (!receipt) {
+        window.location.href = 'scan.html';
+        return;
+      }
+
+      const bagCount = receipt.bagCount || 0;
+      const bagCents = receipt.bagCents || 0;
+
+      document.getElementById('recStaffName').textContent = receipt.staffName || staff.name;
+      document.getElementById('recItemCount').textContent = `${receipt.totalCount} 件 / items`;
+      document.getElementById('recBags').textContent = `${bagCount} 个 (${CartEngine.formatCents(bagCents)})`;
+      document.getElementById('recMemberPhone').textContent = receipt.memberPhone || '非会员 / Guest';
+      document.getElementById('recPayMethod').textContent = receipt.method;
+      document.getElementById('recSubtotal').textContent = CartEngine.formatCents(receipt.subtotalCents);
+      document.getElementById('recDiscount').textContent = `-${CartEngine.formatCents(receipt.discountCents)} (${receipt.discountRate}% OFF)`;
+      document.getElementById('recFinalTotal').textContent = CartEngine.formatCents(receipt.finalCents);
+      document.getElementById('recAmountPaid').textContent = CartEngine.formatCents(receipt.paidCents);
+      document.getElementById('recChange').textContent = CartEngine.formatCents(receipt.changeCents);
+
+      document.getElementById('rewardEarnedText').textContent = receipt.isCash
+        ? `完成现金找零挑战！获得 +${receipt.earnedStars} 颗星星奖励！`
+        : `收银完成！获得 +${receipt.earnedStars} 颗星星奖励！`;
+
+      SpeechManager.speakByMode('付款成功，感谢光临，欢迎再次光临！', 'Payment successful! Thank you, welcome again!');
+    });
+  </script>
+</body>
+</html>
