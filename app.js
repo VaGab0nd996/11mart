@@ -1,13 +1,14 @@
 /**
  * ==========================================================================
- * Pixel Supermarket - 共享核心模块 (app.js)
- * 所有 5 个独立 HTML 页面共用此文件，确保状态在页面跳转间稳定同步
+ * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
+ * 支持中/英界面切换语音、员工/仓库管理员登录状态、塑料袋($0.10)与分(Cents)级计算
  * ==========================================================================
  */
 
 const StorageManager = {
   KEYS: {
     STAFF: 'ps_staff_info',
+    WAREHOUSE_ADMIN: 'ps_warehouse_admin',
     PRICES: 'ps_product_prices',
     STOCK: 'ps_product_stock',
     CUSTOM_PRODUCTS: 'ps_custom_products',
@@ -16,7 +17,7 @@ const StorageManager = {
     META: 'ps_checkout_meta',
     LAST_RECEIPT: 'ps_last_receipt',
     REWARDS: 'ps_rewards_data',
-    SPEECH: 'ps_speech_enabled'
+    LANG: 'ps_interface_lang'
   },
 
   get(key, fallback) {
@@ -94,38 +95,43 @@ const SoundFX = {
 };
 
 /**
- * 中英文双语语音播报 (Web Speech API)
+ * 中英文双语语音播报与界面语言管理 (Web Speech API)
  */
 const SpeechManager = {
-  enabled: StorageManager.get(StorageManager.KEYS.SPEECH, true),
+  lang: StorageManager.get(StorageManager.KEYS.LANG, 'zh'), // 'zh' | 'en'
   currentTimer: null,
 
+  isEnglish() {
+    return this.lang === 'en';
+  },
+
   initUI() {
-    const icon = document.getElementById('speechIcon');
-    const label = document.getElementById('speechLabel');
-    const btn = document.getElementById('btnToggleSpeech');
-    if (!icon || !label || !btn) return;
-    if (this.enabled) {
-      icon.textContent = '🔊';
-      label.textContent = '语音开';
-      btn.classList.remove('opacity-60');
-    } else {
-      icon.textContent = '🔇';
-      label.textContent = '语音关';
-      btn.classList.add('opacity-60');
+    const label = document.getElementById('langBtnLabel');
+    const icon = document.getElementById('langBtnIcon');
+    if (label) {
+      label.textContent = this.lang === 'zh' ? '中 / EN (中文)' : '中 / EN (English)';
+    }
+    if (icon) {
+      icon.textContent = this.lang === 'zh' ? '🇨🇳' : '🇬🇧';
     }
   },
 
-  toggle() {
-    this.enabled = !this.enabled;
-    StorageManager.set(StorageManager.KEYS.SPEECH, this.enabled);
+  toggleLanguage() {
+    SoundFX.playBeep();
+    this.lang = this.lang === 'zh' ? 'en' : 'zh';
+    StorageManager.set(StorageManager.KEYS.LANG, this.lang);
     this.initUI();
-    if (!this.enabled) {
-      this.stop();
-      SharedUI.showToast('🔇 已关闭双语语音 / Voice Off');
+
+    if (this.lang === 'zh') {
+      SharedUI.showToast('🇨🇳 您选择了中文界面');
+      this.speakSingle('您选择了中文界面', 'zh-CN');
     } else {
-      SharedUI.showToast('🔊 已开启双语语音 / Voice On');
-      this.speakBilingual('欢迎光临', 'Welcome');
+      SharedUI.showToast('🇬🇧 You have chosen English interface');
+      this.speakSingle('You have chosen English interface', 'en-US');
+    }
+
+    if (typeof window.onLanguageChanged === 'function') {
+      window.onLanguageChanged(this.lang);
     }
   },
 
@@ -139,8 +145,28 @@ const SpeechManager = {
     }
   },
 
+  speakSingle(text, langCode = null) {
+    if (!text || !('speechSynthesis' in window)) return;
+    this.stop();
+    try {
+      const targetLang = langCode || (this.lang === 'en' ? 'en-US' : 'zh-CN');
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = targetLang;
+      u.rate = 0.96;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  },
+
+  speakByMode(zhText, enText) {
+    if (this.lang === 'en') {
+      this.speakSingle(enText, 'en-US');
+    } else {
+      this.speakSingle(zhText, 'zh-CN');
+    }
+  },
+
   speakBilingual(zhText, enText) {
-    if (!this.enabled || !('speechSynthesis' in window)) return;
+    if (!('speechSynthesis' in window)) return;
     this.stop();
 
     try {
@@ -155,7 +181,7 @@ const SpeechManager = {
       zhUtterance.onend = () => {
         this.currentTimer = setTimeout(() => {
           window.speechSynthesis.speak(enUtterance);
-        }, 260);
+        }, 220);
       };
 
       window.speechSynthesis.speak(zhUtterance);
@@ -170,7 +196,8 @@ const ProductCatalog = {
   AVATARS: [
     {
       id: 'red_green_tee',
-      label: '红绿小可爱',
+      zh: '红绿小可爱',
+      en: 'Cutie Yiyi',
       defaultName: '相依',
       bg: '#FFE4E6',
       svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
@@ -199,7 +226,8 @@ const ProductCatalog = {
     },
     {
       id: 'thumbs_up',
-      label: '点赞小店长',
+      zh: '点赞小店长',
+      en: 'Super Boss',
       defaultName: '关相依',
       bg: '#E0F2FE',
       svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
@@ -230,7 +258,8 @@ const ProductCatalog = {
     },
     {
       id: 'xiangyi_thumb',
-      label: '丸子头小依',
+      zh: '丸子头小依',
+      en: 'Bun Princess',
       defaultName: '相依',
       bg: '#F3E8FF',
       svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
@@ -262,7 +291,8 @@ const ProductCatalog = {
     },
     {
       id: 'hairclip_cutie',
-      label: '发卡小精灵',
+      zh: '发卡小精灵',
+      en: 'Clip Fairy',
       defaultName: '依依',
       bg: '#FEF9C3',
       svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
@@ -315,7 +345,7 @@ const ProductCatalog = {
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="1" width="4" height="2" fill="#16A34A"/><rect x="4" y="3" width="8" height="2" fill="#22C55E"/><rect x="4" y="5" width="8" height="9" fill="#FACC15"/><rect x="5" y="7" width="2" height="2" fill="#D97706"/><rect x="9" y="7" width="2" height="2" fill="#D97706"/><rect x="7" y="10" width="2" height="2" fill="#D97706"/></svg>` },
     { id: 'lemon', category: 'fruits', zh: '柠檬', en: 'Lemon', bg: '#FEFCE8',
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="7" width="2" height="2" fill="#EAB308"/><rect x="12" y="7" width="2" height="2" fill="#EAB308"/><rect x="4" y="5" width="8" height="6" fill="#FDE047"/><rect x="5" y="4" width="6" height="8" fill="#FACC15"/><rect x="6" y="6" width="3" height="2" fill="#FEF9C3"/></svg>` },
-    { id: 'asian_pear', category: 'fruits', zh: '雪梨', en: 'Asian Pear', bg: '#FEF9C3',
+    { id: 'asian_pear', category: 'fruits', zh: '雪梨', en: 'Pear', bg: '#FEF9C3',
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#78350F"/><rect x="5" y="4" width="6" height="8" fill="#FDE047"/><rect x="4" y="6" width="8" height="5" fill="#FEF08A"/><rect x="6" y="12" width="4" height="1" fill="#EAB308"/><rect x="6" y="6" width="1" height="1" fill="#CA8A04"/><rect x="9" y="8" width="1" height="1" fill="#CA8A04"/></svg>` },
 
     // B. 蔬菜 Vegetables (4种)
@@ -357,8 +387,7 @@ const ProductCatalog = {
   pricesCents: {},
   stockMap: {},
 
-  // 为新上架商品生成可爱像素风 SVG 图标
-  generatePixelIcon(seedStr = 'item', bg = '#FFE4E6') {
+  generatePixelIcon(seedStr = 'item') {
     const palettes = ['#FF85B3', '#4ADE80', '#38BDF8', '#FACC15', '#B388FF', '#FB923C'];
     let hash = 0;
     for (let i = 0; i < seedStr.length; i++) {
@@ -379,7 +408,6 @@ const ProductCatalog = {
     </svg>`;
   },
 
-  // 合并默认商品、新增商品并过滤已删除商品
   syncCatalog() {
     const customItems = StorageManager.get(StorageManager.KEYS.CUSTOM_PRODUCTS, []);
     const deletedIds = StorageManager.get(StorageManager.KEYS.DELETED_PRODUCTS, []);
@@ -387,7 +415,7 @@ const ProductCatalog = {
     const normalizedCustom = customItems.map(item => ({
       ...item,
       bg: item.bg || '#FFE4E6',
-      svg: item.svg || this.generatePixelIcon(item.id || item.en, item.bg)
+      svg: item.svg || this.generatePixelIcon(item.id || item.en)
     }));
 
     const mergedMap = new Map();
@@ -416,7 +444,7 @@ const ProductCatalog = {
         pricesChanged = true;
       }
       if (typeof savedStock[item.id] !== 'number') {
-        savedStock[item.id] = 20; // 默认每种货品初始库存 20 件
+        savedStock[item.id] = 20;
         stockChanged = true;
       }
     });
@@ -424,12 +452,8 @@ const ProductCatalog = {
     this.pricesCents = savedPrices;
     this.stockMap = savedStock;
 
-    if (pricesChanged) {
-      StorageManager.set(StorageManager.KEYS.PRICES, this.pricesCents);
-    }
-    if (stockChanged) {
-      StorageManager.set(StorageManager.KEYS.STOCK, this.stockMap);
-    }
+    if (pricesChanged) StorageManager.set(StorageManager.KEYS.PRICES, this.pricesCents);
+    if (stockChanged) StorageManager.set(StorageManager.KEYS.STOCK, this.stockMap);
   },
 
   getPriceCents(id) {
@@ -464,7 +488,7 @@ const ProductCatalog = {
       zh: cleanZh,
       en: cleanEn,
       bg,
-      svg: this.generatePixelIcon(`${cleanEn}_${id}`, bg)
+      svg: this.generatePixelIcon(`${cleanEn}_${id}`)
     };
 
     const customItems = StorageManager.get(StorageManager.KEYS.CUSTOM_PRODUCTS, []);
@@ -482,8 +506,7 @@ const ProductCatalog = {
 
   deleteProduct(id) {
     const customItems = StorageManager.get(StorageManager.KEYS.CUSTOM_PRODUCTS, []);
-    const nextCustom = customItems.filter(item => item.id !== id);
-    StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, nextCustom);
+    StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, customItems.filter(item => item.id !== id));
 
     const deletedIds = StorageManager.get(StorageManager.KEYS.DELETED_PRODUCTS, []);
     if (!deletedIds.includes(id)) {
@@ -507,15 +530,27 @@ const ProductCatalog = {
 };
 
 /**
- * 购物车与整数分（Cents）金额计算引擎
+ * 购物车与整数分（Cents）金额计算引擎（含会员、塑料袋 10 cents 与折扣）
  */
 const CartEngine = {
+  BAG_UNIT_CENTS: 10, // 每个塑料袋 1 角 ($0.10)
   items: {},
-  meta: { memberPhone: '', discountPercent: 0 },
+  meta: {
+    isMember: false,
+    memberPhone: '',
+    bagCount: 0,
+    discountPercent: 0
+  },
 
   init() {
     this.items = StorageManager.get(StorageManager.KEYS.CART, {});
-    this.meta = StorageManager.get(StorageManager.KEYS.META, { memberPhone: '', discountPercent: 0 });
+    const savedMeta = StorageManager.get(StorageManager.KEYS.META, {});
+    this.meta = {
+      isMember: Boolean(savedMeta.isMember),
+      memberPhone: savedMeta.memberPhone || '',
+      bagCount: Math.max(0, Math.floor(Number(savedMeta.bagCount) || 0)),
+      discountPercent: Math.max(0, Math.floor(Number(savedMeta.discountPercent) || 0))
+    };
   },
 
   save() {
@@ -539,6 +574,14 @@ const CartEngine = {
     this.save();
   },
 
+  addOne(productId) {
+    const current = this.getItemQty(productId);
+    const maxStock = ProductCatalog.getStock(productId);
+    if (current + 1 > maxStock) return false;
+    this.setItemQty(productId, current + 1);
+    return true;
+  },
+
   getItemQty(productId) {
     return this.items[productId] || 0;
   },
@@ -553,7 +596,7 @@ const CartEngine = {
   },
 
   getSummary() {
-    let subtotalCents = 0;
+    let goodsSubtotalCents = 0;
     const list = [];
 
     Object.entries(this.items).forEach(([id, qty]) => {
@@ -563,18 +606,25 @@ const CartEngine = {
       if (product && validQty > 0) {
         const unitCents = ProductCatalog.getPriceCents(id);
         const lineCents = unitCents * validQty;
-        subtotalCents += lineCents;
+        goodsSubtotalCents += lineCents;
         list.push({ ...product, qty: validQty, unitCents, lineCents });
       }
     });
 
+    const bagCount = Math.max(0, Math.floor(Number(this.meta.bagCount) || 0));
+    const bagCents = bagCount * this.BAG_UNIT_CENTS;
+    const subtotalCents = goodsSubtotalCents + bagCents;
+
     const discountRate = this.meta.discountPercent || 0;
-    const discountCents = Math.round(subtotalCents * (discountRate / 100));
+    const discountCents = Math.round(goodsSubtotalCents * (discountRate / 100));
     const finalCents = Math.max(0, subtotalCents - discountCents);
 
     return {
       list,
       totalCount: this.getTotalCount(),
+      goodsSubtotalCents,
+      bagCount,
+      bagCents,
       subtotalCents,
       discountRate,
       discountCents,
@@ -584,7 +634,12 @@ const CartEngine = {
 
   resetForNextCustomer() {
     this.items = {};
-    this.meta = { memberPhone: '', discountPercent: 0 };
+    this.meta = {
+      isMember: false,
+      memberPhone: '',
+      bagCount: 0,
+      discountPercent: 0
+    };
     this.save();
   }
 };
@@ -593,7 +648,6 @@ const CartEngine = {
  * 多页面公共顶部栏与鉴权保护 (SharedUI)
  */
 const SharedUI = {
-  // 初始化共享状态；若非登录页且未登录，则安全跳转回 index.html
   initPage(options = { requireAuth: true }) {
     ProductCatalog.initPrices();
     CartEngine.init();
@@ -618,7 +672,7 @@ const SharedUI = {
     const avatarObj = ProductCatalog.AVATARS.find(a => a.id === staff.avatarId) || ProductCatalog.AVATARS[0];
 
     headerEl.innerHTML = `
-      <div class="max-w-6xl mx-auto pixel-box-sm bg-white/95 backdrop-blur px-3 py-2 sm:px-5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="max-w-7xl mx-auto pixel-box-sm bg-white/95 backdrop-blur px-3 py-2 sm:px-5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2.5">
           <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-[#3B2848] flex items-center justify-center overflow-hidden shrink-0" style="background-color:${avatarObj.bg};">
             ${avatarObj.svg}
@@ -636,9 +690,9 @@ const SharedUI = {
         </div>
 
         <div class="flex items-center gap-2">
-          <button id="btnToggleSpeech" onclick="SpeechManager.toggle()" class="pixel-btn btn-yellow px-2.5 py-1.5 text-xs sm:text-sm">
-            <span id="speechIcon">🔊</span>
-            <span class="hidden sm:inline" id="speechLabel">语音开</span>
+          <button id="btnToggleLang" onclick="SpeechManager.toggleLanguage()" class="pixel-btn btn-yellow px-3 py-1.5 text-xs sm:text-sm font-black">
+            <span id="langBtnIcon">🇨🇳</span>
+            <span id="langBtnLabel">中 / EN (中文)</span>
           </button>
           <button onclick="SharedUI.logout()" class="pixel-btn btn-white px-2.5 py-1.5 text-xs sm:text-sm text-[#D95B8A]">
             🚪 <span class="hidden sm:inline">交班 / Exit</span>

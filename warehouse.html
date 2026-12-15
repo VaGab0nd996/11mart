@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Pixel Supermarket - 仓库管理 | Warehouse Manager</title>
+  <title>XIANG YI'S SUPERMART - 仓库管理 | Warehouse Manager</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,19 +13,23 @@
 </head>
 <body class="pb-12">
 
-  <!-- 若已登录则展示顶部员工栏；未登录也提供返回首页与前往扫描页的快捷导航 -->
   <header id="sharedHeader" class="sticky top-0 z-40 px-3 pt-3 pb-2"></header>
 
   <main class="max-w-6xl mx-auto px-3 sm:px-4 pt-2">
     <div class="pixel-box bg-[#FFFDF9] p-4 sm:p-6">
-      <!-- 标题与页面跳转栏 -->
+      <!-- 标题与管理员身份展示 -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b-3 border-dashed border-[#3B2848]/20">
         <div>
-          <h2 class="text-xl sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
-            <span>📦</span>
-            <span>仓库管理员后台 / Warehouse Manager</span>
-          </h2>
-          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A] mt-0.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-xl sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
+              <span>📦</span>
+              <span>仓库管理员后台 / Warehouse Manager</span>
+            </h2>
+            <span class="px-3 py-1 rounded-full bg-[#E0F2FE] border-2 border-[#3B2848] text-xs font-black text-[#0284C7]">
+              👷 管理员：<span id="warehouseAdminBadge">ADMIN</span>
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A] mt-1">
             调整商品库存与单价、新增或下架货品，新增货品会立即同步到扫描台！
           </p>
         </div>
@@ -170,7 +174,6 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-              <!-- 调整单价 -->
               <label class="flex items-center gap-1 text-xs font-extrabold text-[#3B2848]">
                 <span>价钱 $:</span>
                 <input
@@ -184,7 +187,6 @@
                 />
               </label>
 
-              <!-- 调整存量 -->
               <label class="flex items-center gap-1 text-xs font-extrabold text-[#3B2848]">
                 <span>存量:</span>
                 <button type="button" onclick="stepStockInput('${item.id}', -5)" class="pixel-btn btn-white w-7 h-7 text-xs">-5</button>
@@ -216,8 +218,7 @@
       SoundFX.playBeep();
       const input = document.getElementById(`stock_${id}`);
       if (!input) return;
-      const nextVal = Math.max(0, Math.min(999, (parseInt(input.value, 10) || 0) + delta));
-      input.value = nextVal;
+      input.value = Math.max(0, Math.min(999, (parseInt(input.value, 10) || 0) + delta));
     }
 
     function saveItemChanges(id) {
@@ -243,6 +244,7 @@
       ProductCatalog.updatePriceCents(id, Math.round(priceNum * 100));
       ProductCatalog.setStock(id, stockNum);
       SoundFX.playAdd();
+      SpeechManager.speakByMode(`已保存${product.zh}`, `Saved ${product.en}`);
       SharedUI.showToast(`✅ 已保存「${product.zh}」：单价 $${priceNum.toFixed(2)}，库存 ${stockNum} 件`);
       renderWarehouseList();
     }
@@ -252,15 +254,24 @@
       if (!product) return;
 
       SoundFX.playError();
+      SpeechManager.speakByMode(`已删除${product.zh}`, `Deleted ${product.en}`);
       ProductCatalog.deleteProduct(id);
       SharedUI.showToast(`🗑️ 已下架并删除「${product.zh} / ${product.en}」`);
       renderWarehouseList();
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+      const adminName = StorageManager.get(StorageManager.KEYS.WAREHOUSE_ADMIN, '');
+      if (!adminName) {
+        window.location.href = 'index.html';
+        return;
+      }
+
       SharedUI.initPage({ requireAuth: false });
       ProductCatalog.initPrices();
       CartEngine.init();
+
+      document.getElementById('warehouseAdminBadge').textContent = adminName;
 
       const staff = StorageManager.get(StorageManager.KEYS.STAFF, null);
       if (staff && staff.name) {

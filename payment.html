@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Pixel Supermarket - 收银付款 | Payment</title>
+  <title>XIANG YI'S SUPERMART - 收银付款 | Payment</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,15 +27,20 @@
             收银员 / Cashier: <span id="payStaffName" class="text-[#7C4DFF]">小店长</span>
           </p>
         </div>
-        <a href="cart.html" class="pixel-btn btn-white px-3.5 py-2 text-xs sm:text-sm">
-          ⬅️ 返回购物车 / Back to Cart
-        </a>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="announceBillSpeech()" class="pixel-btn btn-yellow px-3 py-2 text-xs sm:text-sm">
+            🔊 重播账单语音
+          </button>
+          <a href="cart.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-white px-3.5 py-2 text-xs sm:text-sm">
+            ⬅️ 返回上一步
+          </a>
+        </div>
       </div>
 
       <!-- 金额摘要卡片 -->
       <div class="grid grid-cols-3 gap-2.5 sm:gap-4 my-5">
         <div class="pixel-box-sm bg-[#EFE6FF]/70 p-3 text-center">
-          <div class="text-[11px] sm:text-xs font-bold text-gray-600">商品总金额 / Subtotal</div>
+          <div class="text-[11px] sm:text-xs font-bold text-gray-600">总金额(含袋) / Subtotal</div>
           <div id="paySubtotal" class="text-base sm:text-xl font-black text-[#3B2848] mt-1">$0.00</div>
         </div>
         <div class="pixel-box-sm bg-[#DCFCE7]/70 p-3 text-center">
@@ -91,7 +96,7 @@
             <!-- 2. Amount Paid -->
             <div class="pixel-box-sm bg-white p-3.5">
               <label for="cashPaidInput" class="block text-xs font-extrabold text-[#0284C7] mb-1.5">
-                2. Amount Paid / 实付金额 (输入顾客给的现金 $)
+                2. Amount Paid / 实付金额 (点击面额或输入现金 $)
               </label>
               <div class="relative">
                 <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-black text-[#3B2848]">$</span>
@@ -105,12 +110,13 @@
                   placeholder="0.00"
                 />
               </div>
+              <!-- 快捷现金面额按钮（带语音音效：1元、5元、10元、20元） -->
               <div class="flex flex-wrap gap-1.5 mt-2.5">
-                <button type="button" onclick="addQuickCash(1)" class="pixel-btn btn-white px-2.5 py-1 text-xs">+$1</button>
-                <button type="button" onclick="addQuickCash(5)" class="pixel-btn btn-white px-2.5 py-1 text-xs">+$5</button>
-                <button type="button" onclick="addQuickCash(10)" class="pixel-btn btn-white px-2.5 py-1 text-xs">+$10</button>
-                <button type="button" onclick="addQuickCash(20)" class="pixel-btn btn-white px-2.5 py-1 text-xs">+$20</button>
-                <button type="button" onclick="setExactCash()" class="pixel-btn btn-mint px-2.5 py-1 text-xs">刚好 / Exact</button>
+                <button type="button" onclick="addQuickCash(1)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$1 (1元)</button>
+                <button type="button" onclick="addQuickCash(5)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$5 (5元)</button>
+                <button type="button" onclick="addQuickCash(10)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$10 (10元)</button>
+                <button type="button" onclick="addQuickCash(20)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$20 (20元)</button>
+                <button type="button" onclick="setExactCash()" class="pixel-btn btn-mint px-2.5 py-1.5 text-xs font-black">刚好 / Exact</button>
               </div>
             </div>
 
@@ -159,6 +165,23 @@
     let dueCents = 0;
     let cardTimer = null;
 
+    function formatSpokenMoneyZh(cents) {
+      const val = (cents / 100).toFixed(2);
+      return val.endsWith('.00') ? `${parseInt(val, 10)}元` : `${val}元`;
+    }
+
+    function formatSpokenMoneyEn(cents) {
+      const val = (cents / 100).toFixed(2);
+      return val.endsWith('.00') ? `${parseInt(val, 10)} dollars` : `${val} dollars`;
+    }
+
+    function announceBillSpeech() {
+      const summary = CartEngine.getSummary();
+      const zh = `本次购物总金额${formatSpokenMoneyZh(summary.subtotalCents)}，折扣优惠${formatSpokenMoneyZh(summary.discountCents)}，应付${formatSpokenMoneyZh(summary.finalCents)}。请问您要使用信用卡还是现金付款？`;
+      const en = `Your total amount is ${formatSpokenMoneyEn(summary.subtotalCents)}, discount is ${formatSpokenMoneyEn(summary.discountCents)}, final amount due is ${formatSpokenMoneyEn(summary.finalCents)}. Would you like to pay by credit card or cash?`;
+      SpeechManager.speakByMode(zh, en);
+    }
+
     function clearTimers() {
       if (cardTimer) {
         clearInterval(cardTimer);
@@ -176,10 +199,12 @@
       if (method === 'card') {
         cashPanel.classList.add('hidden');
         cardPanel.classList.remove('hidden');
+        SpeechManager.speakByMode('信用卡付款，正在刷卡', 'Credit card payment, processing');
         startCardSimulation();
       } else {
         cardPanel.classList.add('hidden');
         cashPanel.classList.remove('hidden');
+        SpeechManager.speakByMode('现金付款，请输入收到的现金金额', 'Cash payment, please enter amount received');
         document.getElementById('cashPaidInput').focus();
       }
     }
@@ -225,6 +250,7 @@
 
       if (key === 'C') {
         input.value = '';
+        SpeechManager.speakByMode('清除', 'Clear');
       } else if (key === '.') {
         if (!str.includes('.')) {
           input.value = str === '' ? '0.' : str + '.';
@@ -233,12 +259,14 @@
         if (str.includes('.') && str.split('.')[1].length >= 2) return;
         if (str.length >= 7) return;
         input.value = str + key;
+        SpeechManager.speakByMode(key, key);
       }
       calculateChange();
     }
 
     function addQuickCash(dollars) {
-      SoundFX.playBeep();
+      SoundFX.playAdd();
+      SpeechManager.speakByMode(`${dollars}元`, `${dollars} dollars`);
       const input = document.getElementById('cashPaidInput');
       const current = parseFloat(input.value) || 0;
       input.value = (current + dollars).toFixed(2);
@@ -246,7 +274,8 @@
     }
 
     function setExactCash() {
-      SoundFX.playBeep();
+      SoundFX.playAdd();
+      SpeechManager.speakByMode(`刚好${formatSpokenMoneyZh(dueCents)}`, `Exact ${formatSpokenMoneyEn(dueCents)}`);
       const input = document.getElementById('cashPaidInput');
       input.value = (dueCents / 100).toFixed(2);
       calculateChange();
@@ -287,6 +316,7 @@
       if (paidCents < dueCents) {
         SoundFX.playError();
         SharedUI.showToast('⚠️ Insufficient Payment / 实付金额不足！');
+        SpeechManager.speakByMode('金额不足，请继续付款', 'Insufficient payment');
         return;
       }
 
@@ -308,11 +338,12 @@
       rewards.orders += 1;
       StorageManager.set(StorageManager.KEYS.REWARDS, rewards);
 
-      // 保存小票快照供 success.html 展示
       StorageManager.set(StorageManager.KEYS.LAST_RECEIPT, {
         staffName: currentStaff.name,
         totalCount: summary.totalCount,
-        memberPhone: CartEngine.meta.memberPhone || '普通顾客 / Guest',
+        bagCount: summary.bagCount,
+        bagCents: summary.bagCents,
+        memberPhone: CartEngine.meta.isMember && CartEngine.meta.memberPhone ? CartEngine.meta.memberPhone : '非会员 / Guest',
         method,
         isCash,
         earnedStars,
@@ -324,9 +355,7 @@
         changeCents
       });
 
-      // 清空本次购物车与折扣
       CartEngine.resetForNextCustomer();
-
       window.location.href = 'success.html';
     }
 
@@ -346,6 +375,9 @@
       document.getElementById('payDiscount').textContent = `-${CartEngine.formatCents(summary.discountCents)}`;
       document.getElementById('payTotal').textContent = CartEngine.formatCents(summary.finalCents);
       document.getElementById('cashDueDisplay').textContent = CartEngine.formatCents(summary.finalCents);
+
+      // 进入付款页面播报总金额、折扣与应付金额
+      setTimeout(() => announceBillSpeech(), 300);
     });
   </script>
 </body>
