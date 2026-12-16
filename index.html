@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Pixel Supermarket - 员工登录 | Cashier Login</title>
+  <title>XIANG YI'S SUPERMART - 员工登录 | Cashier Login</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,12 +41,12 @@
       </p>
     </div>
 
-    <!-- 员工头像选择区 -->
+    <!-- 员工头像选择区（双语 + 点击发音） -->
     <div class="mb-5">
       <label class="block text-sm font-extrabold mb-2 text-center text-[#3B2848]">
         选择小店长头像 / Choose Cashier Avatar
       </label>
-      <div class="flex justify-center items-center gap-3 sm:gap-4" id="avatarSelector"></div>
+      <div class="grid grid-cols-4 gap-2 sm:gap-3" id="avatarSelector"></div>
     </div>
 
     <!-- 登录表单 -->
@@ -58,8 +58,9 @@
         <input
           type="text"
           id="staffNameInput"
+          oninput="handleStaffNameInput(this)"
           class="pixel-input w-full px-4 py-3 text-base"
-          placeholder="请输入你的名字，例如：乐乐 / Lily"
+          placeholder="输入中文或英文（英文自动大写，如 LILY）"
           maxlength="16"
           autocomplete="off"
         />
@@ -85,12 +86,12 @@
       </button>
     </form>
 
-    <!-- 仓库管理员独立入口 -->
+    <!-- 仓库管理员独立入口（点击弹出登录验证） -->
     <div class="mt-3">
-      <a href="warehouse.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-sky w-full py-3 text-sm sm:text-base">
+      <button type="button" onclick="openWarehouseLoginModal()" class="pixel-btn btn-sky w-full py-3 text-sm sm:text-base">
         <span>📦</span>
-        <span>Warehouse / 仓库管理员（补货 · 调价 · 上下架）</span>
-      </a>
+        <span>Warehouse / 仓库管理员</span>
+      </button>
     </div>
 
     <!-- 历史星星与订单展示 -->
@@ -100,9 +101,71 @@
     </div>
   </main>
 
+  <!-- 仓库管理员登录验证弹窗 -->
+  <div id="warehouseLoginModal" class="hidden fixed inset-0 z-50 bg-[#3B2848]/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="pixel-box bg-[#FFFDF9] max-w-sm w-full p-6">
+      <div class="text-center">
+        <div class="text-4xl mb-2">📦</div>
+        <h3 class="text-xl font-black text-[#3B2848]">仓库管理员登录</h3>
+        <p class="text-xs font-bold text-[#0284C7] mt-0.5">Warehouse Manager Login</p>
+      </div>
+
+      <form id="warehouseLoginForm" class="mt-4 space-y-3.5">
+        <div>
+          <label for="warehouseAdminInput" class="block text-xs font-extrabold text-[#3B2848] mb-1.5">
+            仓库管理员用户名 / Admin ID <span class="text-[#FF85B3]">*</span>
+          </label>
+          <input
+            type="text"
+            id="warehouseAdminInput"
+            oninput="handleStaffNameInput(this)"
+            class="pixel-input w-full px-3.5 py-2.5 text-base"
+            placeholder="例如：爸爸 / ADMIN"
+            maxlength="16"
+            autocomplete="off"
+          />
+        </div>
+
+        <div>
+          <label for="warehouseAdminPassInput" class="block text-xs font-extrabold text-[#3B2848] mb-1.5">
+            管理员密码 / Admin Password <span class="text-[#FF85B3]">*</span>
+          </label>
+          <input
+            type="password"
+            id="warehouseAdminPassInput"
+            class="pixel-input w-full px-3.5 py-2.5 text-base"
+            placeholder="输入管理员密码（默认 8888）"
+            maxlength="12"
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 pt-1">
+          <button type="button" onclick="closeWarehouseLoginModal()" class="pixel-btn btn-white py-2.5 text-sm">
+            取消 / Cancel
+          </button>
+          <button type="submit" class="pixel-btn btn-sky py-2.5 text-sm">
+            确认进入 / Enter
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="app.js"></script>
   <script>
     let selectedAvatarId = 'xiangyi_thumb';
+
+    function handleStaffNameInput(inputEl) {
+      const start = inputEl.selectionStart;
+      const end = inputEl.selectionEnd;
+      const upper = inputEl.value.toUpperCase();
+      if (inputEl.value !== upper) {
+        inputEl.value = upper;
+        try {
+          inputEl.setSelectionRange(start, end);
+        } catch (e) {}
+      }
+    }
 
     function renderAvatars() {
       const container = document.getElementById('avatarSelector');
@@ -110,12 +173,13 @@
         const active = av.id === selectedAvatarId;
         return `
           <button type="button" onclick="chooseAvatar('${av.id}')"
-            class="flex flex-col items-center gap-1.5 group cursor-pointer focus:outline-none">
-            <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border-3 ${active ? 'border-[#FF85B3] scale-105 ring-4 ring-[#FFD6E5] shadow-md' : 'border-[#3B2848] opacity-90 hover:opacity-100'} overflow-hidden p-1 transition-all"
-              style="background-color: ${av.bg};" title="${av.label}">
+            class="flex flex-col items-center gap-1 group cursor-pointer focus:outline-none">
+            <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border-3 ${active ? 'border-[#FF85B3] scale-105 ring-4 ring-[#FFD6E5] shadow-md' : 'border-[#3B2848] opacity-90 hover:opacity-100'} overflow-hidden p-1 transition-all"
+              style="background-color: ${av.bg};" title="${av.zh} / ${av.en}">
               ${av.svg}
             </div>
-            <span class="text-xs font-extrabold ${active ? 'text-[#D95B8A]' : 'text-gray-600'}">${av.label}</span>
+            <span class="text-[11px] font-black leading-tight text-center ${active ? 'text-[#D95B8A]' : 'text-[#3B2848]'}">${av.zh}</span>
+            <span class="text-[10px] font-bold leading-tight text-center text-[#7C4DFF]">${av.en}</span>
           </button>
         `;
       }).join('');
@@ -125,11 +189,32 @@
       SoundFX.playBeep();
       selectedAvatarId = id;
       const avatarObj = ProductCatalog.AVATARS.find(a => a.id === id);
-      const nameInput = document.getElementById('staffNameInput');
-      if (avatarObj && avatarObj.defaultName && !nameInput.value.trim()) {
-        nameInput.value = avatarObj.defaultName;
+      if (avatarObj) {
+        SpeechManager.speakBilingual(avatarObj.zh, avatarObj.en);
+        const nameInput = document.getElementById('staffNameInput');
+        if (avatarObj.defaultName && !nameInput.value.trim()) {
+          nameInput.value = avatarObj.defaultName.toUpperCase();
+        }
       }
       renderAvatars();
+    }
+
+    function openWarehouseLoginModal() {
+      SoundFX.playBeep();
+      SpeechManager.speakBilingual('请输入仓库管理员用户名和密码', 'Please enter warehouse manager username and password');
+      const modal = document.getElementById('warehouseLoginModal');
+      const adminInput = document.getElementById('warehouseAdminInput');
+      const passInput = document.getElementById('warehouseAdminPassInput');
+      const savedAdmin = StorageManager.get(StorageManager.KEYS.WAREHOUSE_ADMIN, '');
+      adminInput.value = savedAdmin ? AccountManager.normalizeId(savedAdmin) : '';
+      passInput.value = '';
+      modal.classList.remove('hidden');
+      setTimeout(() => adminInput.focus(), 60);
+    }
+
+    function closeWarehouseLoginModal() {
+      SoundFX.playBeep();
+      document.getElementById('warehouseLoginModal').classList.add('hidden');
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -141,8 +226,9 @@
 
       const savedStaff = StorageManager.get(StorageManager.KEYS.STAFF, null);
       const nameInput = document.getElementById('staffNameInput');
+      const passInput = document.getElementById('staffPassInput');
       if (savedStaff) {
-        nameInput.value = savedStaff.name || '关相依';
+        nameInput.value = AccountManager.normalizeId(savedStaff.name || '关相依');
         if (savedStaff.avatarId && ProductCatalog.AVATARS.some(a => a.id === savedStaff.avatarId)) {
           selectedAvatarId = savedStaff.avatarId;
         }
@@ -152,28 +238,62 @@
 
       renderAvatars();
 
-      document.getElementById('loginForm').addEventListener('submit', (e) => {
+      document.getElementById('loginForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const nameInput = document.getElementById('staffNameInput');
-        const passInput = document.getElementById('staffPassInput');
-        const name = nameInput.value.trim();
-
-        if (!name) {
-          SoundFX.playError();
-          SharedUI.showToast('⚠️ 请输入员工姓名 / Please enter your name!');
-          nameInput.focus();
-          return;
+        if (CloudSyncManager.getSheetUrl()) {
+          await CloudSyncManager.pullFromCloud({ silent: true });
         }
-        if (!passInput.value.trim()) {
+
+        const name = AccountManager.normalizeId(nameInput.value);
+        const pwd = passInput.value;
+        nameInput.value = name;
+
+        const check = AccountManager.verifyLogin(name, pwd, 'cashier');
+        if (!check.ok) {
           SoundFX.playError();
-          SharedUI.showToast('⚠️ 请输入密码 / Please enter password!');
-          passInput.focus();
+          SharedUI.showToast(`⚠️ ${check.messageZh} / ${check.messageEn}`);
+          SpeechManager.speakByMode(check.messageZh, check.messageEn);
+          if (check.code === 'WRONG_PASSWORD') {
+            passInput.focus();
+          } else {
+            nameInput.focus();
+          }
           return;
         }
 
         SoundFX.playSuccess();
-        StorageManager.set(StorageManager.KEYS.STAFF, { name, avatarId: selectedAvatarId });
+        StorageManager.set(StorageManager.KEYS.STAFF, { name: check.account.username, avatarId: selectedAvatarId });
         window.location.href = 'scan.html';
+      });
+
+      document.getElementById('warehouseLoginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (CloudSyncManager.getSheetUrl()) {
+          await CloudSyncManager.pullFromCloud({ silent: true });
+        }
+
+        const adminInput = document.getElementById('warehouseAdminInput');
+        const adminPassInput = document.getElementById('warehouseAdminPassInput');
+        const adminName = AccountManager.normalizeId(adminInput.value);
+        const adminPwd = adminPassInput.value;
+        adminInput.value = adminName;
+
+        const check = AccountManager.verifyLogin(adminName, adminPwd, 'warehouse');
+        if (!check.ok) {
+          SoundFX.playError();
+          SharedUI.showToast(`⚠️ ${check.messageZh} / ${check.messageEn}`);
+          SpeechManager.speakByMode(check.messageZh, check.messageEn);
+          if (check.code === 'WRONG_PASSWORD') {
+            adminPassInput.focus();
+          } else {
+            adminInput.focus();
+          }
+          return;
+        }
+
+        SoundFX.playSuccess();
+        StorageManager.set(StorageManager.KEYS.WAREHOUSE_ADMIN, check.account.username);
+        window.location.href = 'warehouse.html';
       });
     });
   </script>
