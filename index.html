@@ -110,19 +110,32 @@
         <p class="text-xs font-bold text-[#0284C7] mt-0.5">Warehouse Manager Login</p>
       </div>
 
-      <form id="warehouseLoginForm" class="mt-4 space-y-4">
+      <form id="warehouseLoginForm" class="mt-4 space-y-3.5">
         <div>
           <label for="warehouseAdminInput" class="block text-xs font-extrabold text-[#3B2848] mb-1.5">
-            请输入仓库管理员姓名 / Admin Name <span class="text-[#FF85B3]">*</span>
+            仓库管理员用户名 / Admin ID <span class="text-[#FF85B3]">*</span>
           </label>
           <input
             type="text"
             id="warehouseAdminInput"
             oninput="handleStaffNameInput(this)"
             class="pixel-input w-full px-3.5 py-2.5 text-base"
-            placeholder="例如：爸爸 / DAD / 依依"
+            placeholder="例如：爸爸 / ADMIN"
             maxlength="16"
             autocomplete="off"
+          />
+        </div>
+
+        <div>
+          <label for="warehouseAdminPassInput" class="block text-xs font-extrabold text-[#3B2848] mb-1.5">
+            管理员密码 / Admin Password <span class="text-[#FF85B3]">*</span>
+          </label>
+          <input
+            type="password"
+            id="warehouseAdminPassInput"
+            class="pixel-input w-full px-3.5 py-2.5 text-base"
+            placeholder="输入管理员密码（默认 8888）"
+            maxlength="12"
           />
         </div>
 
@@ -188,11 +201,13 @@
 
     function openWarehouseLoginModal() {
       SoundFX.playBeep();
-      SpeechManager.speakBilingual('请输入仓库管理员姓名', 'Please enter warehouse manager name');
+      SpeechManager.speakBilingual('请输入仓库管理员用户名和密码', 'Please enter warehouse manager username and password');
       const modal = document.getElementById('warehouseLoginModal');
       const adminInput = document.getElementById('warehouseAdminInput');
+      const passInput = document.getElementById('warehouseAdminPassInput');
       const savedAdmin = StorageManager.get(StorageManager.KEYS.WAREHOUSE_ADMIN, '');
-      adminInput.value = savedAdmin ? String(savedAdmin).toUpperCase() : '';
+      adminInput.value = savedAdmin ? AccountManager.normalizeId(savedAdmin) : '';
+      passInput.value = '';
       modal.classList.remove('hidden');
       setTimeout(() => adminInput.focus(), 60);
     }
@@ -211,8 +226,9 @@
 
       const savedStaff = StorageManager.get(StorageManager.KEYS.STAFF, null);
       const nameInput = document.getElementById('staffNameInput');
+      const passInput = document.getElementById('staffPassInput');
       if (savedStaff) {
-        nameInput.value = (savedStaff.name || '关相依').toUpperCase();
+        nameInput.value = AccountManager.normalizeId(savedStaff.name || '关相依');
         if (savedStaff.avatarId && ProductCatalog.AVATARS.some(a => a.id === savedStaff.avatarId)) {
           selectedAvatarId = savedStaff.avatarId;
         }
@@ -222,43 +238,61 @@
 
       renderAvatars();
 
-      document.getElementById('loginForm').addEventListener('submit', (e) => {
+      document.getElementById('loginForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const passInput = document.getElementById('staffPassInput');
-        const name = nameInput.value.trim().toUpperCase();
+        if (CloudSyncManager.getSheetUrl()) {
+          await CloudSyncManager.pullFromCloud({ silent: true });
+        }
+
+        const name = AccountManager.normalizeId(nameInput.value);
+        const pwd = passInput.value;
         nameInput.value = name;
 
-        if (!name) {
+        const check = AccountManager.verifyLogin(name, pwd, 'cashier');
+        if (!check.ok) {
           SoundFX.playError();
-          SharedUI.showToast('⚠️ 请输入员工姓名 / Please enter your name!');
-          nameInput.focus();
-          return;
-        }
-        if (!passInput.value.trim()) {
-          SoundFX.playError();
-          SharedUI.showToast('⚠️ 请输入密码 / Please enter password!');
-          passInput.focus();
+          SharedUI.showToast(`⚠️ ${check.messageZh} / ${check.messageEn}`);
+          SpeechManager.speakByMode(check.messageZh, check.messageEn);
+          if (check.code === 'WRONG_PASSWORD') {
+            passInput.focus();
+          } else {
+            nameInput.focus();
+          }
           return;
         }
 
         SoundFX.playSuccess();
-        StorageManager.set(StorageManager.KEYS.STAFF, { name, avatarId: selectedAvatarId });
+        StorageManager.set(StorageManager.KEYS.STAFF, { name: check.account.username, avatarId: selectedAvatarId });
         window.location.href = 'scan.html';
       });
 
-      document.getElementById('warehouseLoginForm').addEventListener('submit', (e) => {
+      document.getElementById('warehouseLoginForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (CloudSyncManager.getSheetUrl()) {
+          await CloudSyncManager.pullFromCloud({ silent: true });
+        }
+
         const adminInput = document.getElementById('warehouseAdminInput');
-        const adminName = adminInput.value.trim().toUpperCase();
-        if (!adminName) {
+        const adminPassInput = document.getElementById('warehouseAdminPassInput');
+        const adminName = AccountManager.normalizeId(adminInput.value);
+        const adminPwd = adminPassInput.value;
+        adminInput.value = adminName;
+
+        const check = AccountManager.verifyLogin(adminName, adminPwd, 'warehouse');
+        if (!check.ok) {
           SoundFX.playError();
-          SharedUI.showToast('⚠️ 请输入仓库管理员姓名！');
-          SpeechManager.speakBilingual('请输入仓库管理员姓名', 'Please enter manager name');
-          adminInput.focus();
+          SharedUI.showToast(`⚠️ ${check.messageZh} / ${check.messageEn}`);
+          SpeechManager.speakByMode(check.messageZh, check.messageEn);
+          if (check.code === 'WRONG_PASSWORD') {
+            adminPassInput.focus();
+          } else {
+            adminInput.focus();
+          }
           return;
         }
+
         SoundFX.playSuccess();
-        StorageManager.set(StorageManager.KEYS.WAREHOUSE_ADMIN, adminName);
+        StorageManager.set(StorageManager.KEYS.WAREHOUSE_ADMIN, check.account.username);
         window.location.href = 'warehouse.html';
       });
     });

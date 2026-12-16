@@ -1,10 +1,4 @@
-/**
- * ==========================================================================
- * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
- * 支持：Google Sheet 云端双向自动同步（含抗跨域双通道写入）+ 统一语音引擎
- * ==========================================================================
- */
-
+// ... existing code ...
 const StorageManager = {
   KEYS: {
     STAFF: 'ps_staff_info',
@@ -13,6 +7,7 @@ const StorageManager = {
     STOCK: 'ps_product_stock',
     CUSTOM_PRODUCTS: 'ps_custom_products',
     DELETED_PRODUCTS: 'ps_deleted_products',
+    ACCOUNTS: 'ps_user_accounts',
     CART: 'ps_cart_items',
     META: 'ps_checkout_meta',
     LAST_RECEIPT: 'ps_last_receipt',
@@ -23,22 +18,7 @@ const StorageManager = {
   },
 
   get(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (e) {
-      return fallback;
-    }
-  },
-
-  set(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {
-      console.warn('Storage write failed', e);
-    }
-  },
-
+// ... existing code ...
   remove(key) {
     try {
       localStorage.removeItem(key);
@@ -47,106 +27,119 @@ const StorageManager = {
 };
 
 /**
+ * 账号管理器（AccountManager）：以 username（大写去空格）作为唯一 ID（Unique ID）
+ */
+const AccountManager = {
+  DEFAULT_ACCOUNTS: [
+    { role: 'cashier', username: '关相依', password: '1234' },
+    { role: 'cashier', username: '相依', password: '1234' },
+    { role: 'cashier', username: '依依', password: '1234' },
+    { role: 'warehouse', username: '爸爸', password: '8888' },
+    { role: 'warehouse', username: 'ADMIN', password: '8888' }
+  ],
+
+  normalizeId(name) {
+    return String(name || '').trim().toUpperCase();
+  },
+
+  // 获取去重后的账号列表（username 唯一，绝不重复添加同名用户）
+  getAccounts() {
+    const saved = StorageManager.get(StorageManager.KEYS.ACCOUNTS, null);
+    const source = Array.isArray(saved) && saved.length > 0 ? saved : this.DEFAULT_ACCOUNTS;
+    const uniqueMap = new Map();
+
+    source.forEach(acc => {
+      const uid = this.normalizeId(acc.username);
+      if (!uid) return;
+      if (!uniqueMap.has(uid)) {
+        uniqueMap.set(uid, {
+          role: acc.role === 'warehouse' ? 'warehouse' : 'cashier',
+          username: uid,
+          password: String(acc.password ?? '')
+        });
+      }
+    });
+
+    if (!saved) {
+      StorageManager.set(StorageManager.KEYS.ACCOUNTS, Array.from(uniqueMap.values()));
+    }
+    return Array.from(uniqueMap.values());
+  },
+
+  // 合并并保存账号列表，严格保证 username 唯一不重复
+  saveUniqueAccounts(list) {
+    const uniqueMap = new Map();
+    this.getAccounts().forEach(acc => {
+      uniqueMap.set(this.normalizeId(acc.username), { ...acc, username: this.normalizeId(acc.username) });
+    });
+    (list || []).forEach(acc => {
+      const uid = this.normalizeId(acc.username);
+      if (!uid) return;
+      uniqueMap.set(uid, {
+        role: acc.role === 'warehouse' ? 'warehouse' : 'cashier',
+        username: uid,
+        password: String(acc.password ?? '')
+      });
+    });
+    const finalList = Array.from(uniqueMap.values());
+    StorageManager.set(StorageManager.KEYS.ACCOUNTS, finalList);
+    return finalList;
+  },
+
+  findByUsername(username) {
+    const uid = this.normalizeId(username);
+    if (!uid) return null;
+    return this.getAccounts().find(a => this.normalizeId(a.username) === uid) || null;
+  },
+
+  // 验证账号与密码：仅对已存在的唯一 username 校验密码，不会为已有用户名新建重复账号
+  verifyLogin(username, password, expectedRole = null) {
+    const uid = this.normalizeId(username);
+    const pwd = String(password ?? '');
+    if (!uid) {
+      return { ok: false, code: 'EMPTY_NAME', messageZh: '请输入用户名！', messageEn: 'Please enter username!' };
+    }
+    if (!pwd) {
+      return { ok: false, code: 'EMPTY_PASS', messageZh: '请输入密码！', messageEn: 'Please enter password!' };
+    }
+
+    const existing = this.findByUsername(uid);
+    if (!existing) {
+      return {
+        ok: false,
+        code: 'USER_NOT_FOUND',
+        messageZh: `账号「${uid}」不存在，请先在云端账号表登记！`,
+        messageEn: `Account "${uid}" not found!`
+      };
+    }
+
+    if (expectedRole && existing.role !== expectedRole) {
+      return {
+        ok: false,
+        code: 'ROLE_MISMATCH',
+        messageZh: `账号「${uid}」没有该岗位权限！`,
+        messageEn: `Account "${uid}" does not have this role!`
+      };
+    }
+
+    if (existing.password !== pwd) {
+      return {
+        ok: false,
+        code: 'WRONG_PASSWORD',
+        messageZh: '密码错误，请重新输入！',
+        messageEn: 'Incorrect password, please try again!'
+      };
+    }
+
+    return { ok: true, account: existing };
+  }
+};
+
+/**
  * Google Sheet 云端双向读写同步管理器 (CloudSyncManager)
  */
 const CloudSyncManager = {
-  isSyncing: false,
-
-  captureUrlParam() {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlParam = params.get('sheetUrl');
-      if (urlParam && urlParam.startsWith('https://script.google.com/')) {
-        this.setSheetUrl(urlParam.trim());
-        params.delete('sheetUrl');
-        const cleanSearch = params.toString();
-        const newUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '');
-        window.history.replaceState({}, '', newUrl);
-      }
-    } catch (e) {}
-  },
-
-  getSheetUrl() {
-    return StorageManager.get(StorageManager.KEYS.SHEET_URL, '');
-  },
-
-  setSheetUrl(url) {
-    const clean = String(url || '').trim();
-    if (!clean) {
-      StorageManager.remove(StorageManager.KEYS.SHEET_URL);
-    } else {
-      StorageManager.set(StorageManager.KEYS.SHEET_URL, clean);
-    }
-  },
-
-  // 从 Google Sheet 拉取最新商品、定价、库存与星星积分
-  async pullFromCloud({ silent = true, onUpdated = null } = {}) {
-    const url = this.getSheetUrl();
-    if (!url) {
-      if (!silent) SharedUI.showToast('⚠️ 请先粘贴并保存 Google Apps Script 网址！');
-      return false;
-    }
-    if (this.isSyncing) return false;
-
-    this.isSyncing = true;
-    try {
-      const sep = url.includes('?') ? '&' : '?';
-      const res = await fetch(`${url}${sep}action=pull&t=${Date.now()}`, {
-        method: 'GET',
-        redirect: 'follow'
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-
-      const text = await res.text();
-      let data = null;
-      try {
-        data = JSON.parse(text);
-      } catch (parseErr) {
-        throw new Error('返回内容不是 JSON，请检查 Apps Script 权限是否选了「任何人 Anyone」');
-      }
-
-      if (!data || !data.ok) throw new Error('云端返回状态异常');
-
-      // 如果表格还是空的，自动把当前本地商品和积分上传初始化
-      if (!data.hasData) {
-        this.isSyncing = false;
-        const pushed = await this.pushToCloud({ silent });
-        return pushed;
-      }
-
-      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
-      const cloudIds = new Set();
-      const newPrices = {};
-      const newStock = {};
-      const newCustom = [];
-
-      data.products.forEach(p => {
-        if (!p.id) return;
-        cloudIds.add(p.id);
-        newPrices[p.id] = Math.max(10, Math.round(Number(p.priceCents) || 150));
-        newStock[p.id] = Math.max(0, Math.floor(Number(p.stock) || 0));
-
-        if (!baseIds.has(p.id)) {
-          newCustom.push({
-            id: p.id,
-            category: p.category || 'fruits',
-            zh: p.zh || '新商品',
-            en: p.en || 'New Item',
-            bg: p.bg || '#FFE4E6',
-            svg: ProductCatalog.generatePixelIcon(`${p.en}_${p.id}`)
-          });
-        }
-      });
-
-      const newDeleted = ProductCatalog.ITEMS
-        .filter(item => !cloudIds.has(item.id))
-        .map(item => item.id);
-
-      StorageManager.set(StorageManager.KEYS.PRICES, newPrices);
-      StorageManager.set(StorageManager.KEYS.STOCK, newStock);
-      StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, newCustom);
-      StorageManager.set(StorageManager.KEYS.DELETED_PRODUCTS, newDeleted);
-
+// ... existing code ...
       if (data.rewards) {
         const localRewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
         const mergedRewards = {
@@ -156,818 +149,20 @@ const CloudSyncManager = {
         StorageManager.set(StorageManager.KEYS.REWARDS, mergedRewards);
       }
 
+      if (Array.isArray(data.accounts) && data.accounts.length > 0) {
+        AccountManager.saveUniqueAccounts(data.accounts);
+      }
+
       StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
-      ProductCatalog.initPrices();
-
-      if (!silent) {
-        SharedUI.showToast(`☁️ 拉取成功！共同步 ${data.products.length} 件商品`);
-      }
-      if (typeof onUpdated === 'function') {
-        onUpdated();
-      }
-      return true;
-    } catch (err) {
-      console.warn('Cloud pull failed:', err);
-      if (!silent) {
-        SharedUI.showToast(`⚠️ 拉取失败：${err.message || '请确认脚本已发布且权限为任何人(Anyone)'}`);
-      }
-      return false;
-    } finally {
-      this.isSyncing = false;
-    }
-  },
-
-  // 将本地商品、价格、库存与积分推送写回 Google Sheet（使用 no-cors 防止 302 重定向阻断）
-  async pushToCloud({ silent = true } = {}) {
-    const url = this.getSheetUrl();
-    if (!url) {
-      if (!silent) SharedUI.showToast('⚠️ 请先粘贴 Google Apps Script 网址！');
-      return false;
-    }
-
-    try {
-      ProductCatalog.initPrices();
-      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
-      const productsPayload = ProductCatalog.allItems.map(item => ({
-        id: item.id,
-        category: item.category,
-        zh: item.zh,
-        en: item.en,
-        priceCents: ProductCatalog.getPriceCents(item.id),
-        stock: ProductCatalog.getStock(item.id),
-        bg: item.bg || '#FFE4E6',
-        isCustom: !baseIds.has(item.id)
-      }));
-
+// ... existing code ...
       const rewardsPayload = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+      const accountsPayload = AccountManager.getAccounts();
       const bodyStr = JSON.stringify({
         action: 'push',
         products: productsPayload,
-        rewards: rewardsPayload
+        rewards: rewardsPayload,
+        accounts: accountsPayload
       });
 
       // 使用 mode: 'no-cors' + text/plain，可绕过 Google Apps Script 302 重定向时的跨域拦截并成功执行 doPost
-      await fetch(url, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: bodyStr
-      });
-
-      StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
-      if (!silent) {
-        SharedUI.showToast(`✅ 已发送 ${productsPayload.length} 件商品与积分到 Google Sheet！请刷新表格查看`);
-      }
-      return true;
-    } catch (err) {
-      console.warn('Cloud push failed:', err);
-      if (!silent) {
-        SharedUI.showToast(`⚠️ 上传失败：${err.message || '网络请求异常'}`);
-      }
-      return false;
-    }
-  }
-};
-
-/**
- * 8-bit 复古音效 (Tone.js)
- */
-const SoundFX = {
-  synth: null,
-  init() {
-    if (!this.synth && typeof Tone !== 'undefined') {
-      this.synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: 'square' },
-        envelope: { attack: 0.01, decay: 0.1, sustain: 0.05, release: 0.1 },
-        volume: -14
-      }).toDestination();
-    }
-  },
-  playBeep() {
-    try {
-      this.init();
-      if (Tone.context.state !== 'running') Tone.start();
-      this.synth.triggerAttackRelease('C6', '16n');
-    } catch (e) {}
-  },
-  playAdd() {
-    try {
-      this.init();
-      if (Tone.context.state !== 'running') Tone.start();
-      const now = Tone.now();
-      this.synth.triggerAttackRelease('E5', '16n', now);
-      this.synth.triggerAttackRelease('G5', '16n', now + 0.07);
-    } catch (e) {}
-  },
-  playSuccess() {
-    try {
-      this.init();
-      if (Tone.context.state !== 'running') Tone.start();
-      const now = Tone.now();
-      this.synth.triggerAttackRelease('C5', '16n', now);
-      this.synth.triggerAttackRelease('E5', '16n', now + 0.08);
-      this.synth.triggerAttackRelease('G5', '16n', now + 0.16);
-      this.synth.triggerAttackRelease('C6', '8n', now + 0.24);
-    } catch (e) {}
-  },
-  playError() {
-    try {
-      this.init();
-      if (Tone.context.state !== 'running') Tone.start();
-      this.synth.triggerAttackRelease('A3', '8n');
-    } catch (e) {}
-  }
-};
-
-/**
- * 中英文双语语音播报与统一音色/音调匹配引擎 (Web Speech API)
- */
-const SpeechManager = {
-  lang: StorageManager.get(StorageManager.KEYS.LANG, 'zh'),
-  currentTimer: null,
-  voices: [],
-
-  initVoices() {
-    if (!('speechSynthesis' in window)) return;
-    const load = () => {
-      this.voices = window.speechSynthesis.getVoices() || [];
-    };
-    load();
-    window.speechSynthesis.onvoiceschanged = load;
-  },
-
-  pickBestVoice(langPrefix) {
-    if (!this.voices.length && 'speechSynthesis' in window) {
-      this.voices = window.speechSynthesis.getVoices() || [];
-    }
-    const candidates = this.voices.filter(v => v.lang && v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
-    if (!candidates.length) return null;
-
-    const preferredKeywords = langPrefix.startsWith('zh')
-      ? ['xiaoxiao', 'ting-ting', 'tingting', 'mei-jia', 'google 普通话', 'huihui', 'yaoyao', 'female']
-      : ['samantha', 'jenny', 'aria', 'google us english', 'zira', 'victoria', 'female'];
-
-    for (const kw of preferredKeywords) {
-      const found = candidates.find(v => v.name.toLowerCase().includes(kw));
-      if (found) return found;
-    }
-    return candidates[0];
-  },
-
-  createUtterance(text, langCode) {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = langCode;
-    u.pitch = 1.12;
-    u.rate = 0.96;
-    u.volume = 1.0;
-
-    const voice = this.pickBestVoice(langCode.startsWith('zh') ? 'zh' : 'en');
-    if (voice) {
-      u.voice = voice;
-    }
-    return u;
-  },
-
-  isEnglish() {
-    return this.lang === 'en';
-  },
-
-  initUI() {
-    this.initVoices();
-    const label = document.getElementById('langBtnLabel');
-    const icon = document.getElementById('langBtnIcon');
-    if (label) {
-      label.textContent = this.lang === 'zh' ? '中 / EN (中文)' : '中 / EN (English)';
-    }
-    if (icon) {
-      icon.textContent = this.lang === 'zh' ? '🇨🇳' : '🇬🇧';
-    }
-  },
-
-  toggleLanguage() {
-    SoundFX.playBeep();
-    this.lang = this.lang === 'zh' ? 'en' : 'zh';
-    StorageManager.set(StorageManager.KEYS.LANG, this.lang);
-    this.initUI();
-
-    if (this.lang === 'zh') {
-      SharedUI.showToast('🇨🇳 您选择了中文界面');
-      this.speakSingle('您选择了中文界面', 'zh-CN');
-    } else {
-      SharedUI.showToast('🇬🇧 You have chosen English interface');
-      this.speakSingle('You have chosen English interface', 'en-US');
-    }
-
-    if (typeof window.onLanguageChanged === 'function') {
-      window.onLanguageChanged(this.lang);
-    }
-  },
-
-  stop() {
-    if (this.currentTimer) {
-      clearTimeout(this.currentTimer);
-      this.currentTimer = null;
-    }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-  },
-
-  speakSingle(text, langCode = null) {
-    if (!text || !('speechSynthesis' in window)) return;
-    this.stop();
-    try {
-      const targetLang = langCode || (this.lang === 'en' ? 'en-US' : 'zh-CN');
-      const u = this.createUtterance(text, targetLang);
-      window.speechSynthesis.speak(u);
-    } catch (e) {}
-  },
-
-  speakByMode(zhText, enText) {
-    if (this.lang === 'en') {
-      this.speakSingle(enText, 'en-US');
-    } else {
-      this.speakSingle(zhText, 'zh-CN');
-    }
-  },
-
-  speakBilingual(zhText, enText) {
-    if (!('speechSynthesis' in window)) return;
-    this.stop();
-
-    try {
-      const zhUtterance = this.createUtterance(zhText, 'zh-CN');
-      const enUtterance = this.createUtterance(enText, 'en-US');
-
-      zhUtterance.onend = () => {
-        this.currentTimer = setTimeout(() => {
-          window.speechSynthesis.speak(enUtterance);
-        }, 220);
-      };
-
-      window.speechSynthesis.speak(zhUtterance);
-    } catch (e) {}
-  }
-};
-
-/**
- * 商品目录与员工像素头像数据 (ProductCatalog)
- */
-const ProductCatalog = {
-  AVATARS: [
-    {
-      id: 'red_green_tee',
-      zh: '红绿小可爱',
-      en: 'Cutie Yiyi',
-      defaultName: '相依',
-      bg: '#FFE4E6',
-      svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
-        <rect x="0" y="0" width="32" height="32" fill="#FFE4E6"/>
-        <rect x="8" y="4" width="16" height="4" fill="#3B2848"/>
-        <rect x="6" y="7" width="20" height="3" fill="#3B2848"/>
-        <rect x="19" y="5" width="4" height="2" fill="#38BDF8"/>
-        <rect x="8" y="10" width="16" height="12" fill="#FDE2C8"/>
-        <rect x="7" y="12" width="18" height="8" fill="#FDE2C8"/>
-        <rect x="6" y="11" width="2" height="7" fill="#3B2848"/>
-        <rect x="24" y="11" width="2" height="7" fill="#3B2848"/>
-        <rect x="10" y="14" width="3" height="3" fill="#271832"/>
-        <rect x="19" y="14" width="3" height="3" fill="#271832"/>
-        <rect x="10" y="14" width="1" height="1" fill="#FFFFFF"/>
-        <rect x="19" y="14" width="1" height="1" fill="#FFFFFF"/>
-        <rect x="9" y="17" width="3" height="2" fill="#FF9EB8"/>
-        <rect x="20" y="17" width="3" height="2" fill="#FF9EB8"/>
-        <rect x="14" y="18" width="4" height="2" fill="#E06C88"/>
-        <rect x="13" y="22" width="6" height="2" fill="#F3C69F"/>
-        <rect x="6" y="24" width="20" height="8" fill="#FFFFFF"/>
-        <rect x="6" y="24" width="5" height="8" fill="#84CC16"/>
-        <rect x="21" y="24" width="5" height="8" fill="#F43F5E"/>
-        <rect x="12" y="24" width="8" height="2" fill="#3B2848"/>
-        <rect x="13" y="24" width="6" height="1" fill="#FFFFFF"/>
-      </svg>`
-    },
-    {
-      id: 'thumbs_up',
-      zh: '点赞小店长',
-      en: 'Super Boss',
-      defaultName: '关相依',
-      bg: '#E0F2FE',
-      svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
-        <rect x="0" y="0" width="32" height="32" fill="#E0F2FE"/>
-        <rect x="9" y="3" width="14" height="3" fill="#3B2848"/>
-        <rect x="7" y="6" width="18" height="3" fill="#3B2848"/>
-        <rect x="6" y="9" width="2" height="6" fill="#3B2848"/>
-        <rect x="24" y="9" width="2" height="6" fill="#3B2848"/>
-        <rect x="25" y="13" width="3" height="2" fill="#3B2848"/>
-        <rect x="8" y="9" width="16" height="13" fill="#F5C396"/>
-        <rect x="9" y="8" width="14" height="2" fill="#3B2848"/>
-        <rect x="10" y="14" width="4" height="2" fill="#3B2848"/>
-        <rect x="18" y="14" width="4" height="2" fill="#3B2848"/>
-        <rect x="10" y="17" width="3" height="2" fill="#FB7185"/>
-        <rect x="19" y="17" width="3" height="2" fill="#FB7185"/>
-        <rect x="12" y="18" width="8" height="2" fill="#BE123C"/>
-        <rect x="14" y="19" width="4" height="1" fill="#FFFFFF"/>
-        <rect x="13" y="22" width="6" height="2" fill="#E3A878"/>
-        <rect x="7" y="24" width="18" height="8" fill="#F8FAFC"/>
-        <rect x="11" y="24" width="3" height="4" fill="#EF4444"/>
-        <rect x="18" y="24" width="3" height="4" fill="#38BDF8"/>
-        <rect x="12" y="25" width="1" height="2" fill="#38BDF8"/>
-        <rect x="19" y="25" width="1" height="2" fill="#EF4444"/>
-        <rect x="4" y="21" width="5" height="6" fill="#F5C396"/>
-        <rect x="5" y="18" width="3" height="4" fill="#F5C396"/>
-        <rect x="4" y="21" width="5" height="1" fill="#3B2848"/>
-      </svg>`
-    },
-    {
-      id: 'xiangyi_thumb',
-      zh: '丸子头小依',
-      en: 'Bun Princess',
-      defaultName: '相依',
-      bg: '#F3E8FF',
-      svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
-        <rect x="0" y="0" width="32" height="32" fill="#F3E8FF"/>
-        <rect x="12" y="2" width="8" height="6" fill="#3B2848"/>
-        <rect x="11" y="3" width="10" height="4" fill="#3B2848"/>
-        <rect x="13" y="7" width="6" height="2" fill="#FF85B3"/>
-        <rect x="21" y="9" width="5" height="5" fill="#3B2848"/>
-        <rect x="22" y="10" width="3" height="3" fill="#38BDF8"/>
-        <rect x="8" y="8" width="16" height="13" fill="#F5C396"/>
-        <rect x="8" y="7" width="16" height="3" fill="#3B2848"/>
-        <rect x="13" y="10" width="2" height="3" fill="#3B2848"/>
-        <rect x="10" y="14" width="3" height="3" fill="#271832"/>
-        <rect x="19" y="14" width="3" height="3" fill="#271832"/>
-        <rect x="10" y="14" width="1" height="1" fill="#FFFFFF"/>
-        <rect x="19" y="14" width="1" height="1" fill="#FFFFFF"/>
-        <rect x="9" y="17" width="3" height="2" fill="#FB7185"/>
-        <rect x="20" y="17" width="3" height="2" fill="#FB7185"/>
-        <rect x="13" y="18" width="6" height="2" fill="#BE123C"/>
-        <rect x="14" y="18" width="4" height="1" fill="#FFFFFF"/>
-        <rect x="8" y="24" width="16" height="8" fill="#F8FAFC"/>
-        <rect x="11" y="24" width="3" height="3" fill="#EF4444"/>
-        <rect x="18" y="24" width="3" height="3" fill="#38BDF8"/>
-        <rect x="7" y="19" width="4" height="7" fill="#E3A878"/>
-        <rect x="21" y="19" width="4" height="7" fill="#E3A878"/>
-        <rect x="10" y="21" width="4" height="4" fill="#F5C396"/>
-        <rect x="18" y="21" width="4" height="4" fill="#F5C396"/>
-      </svg>`
-    },
-    {
-      id: 'hairclip_cutie',
-      zh: '发卡小精灵',
-      en: 'Clip Fairy',
-      defaultName: '依依',
-      bg: '#FEF9C3',
-      svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
-        <rect x="0" y="0" width="32" height="32" fill="#FEF9C3"/>
-        <rect x="8" y="4" width="16" height="4" fill="#3B2848"/>
-        <rect x="6" y="7" width="20" height="4" fill="#3B2848"/>
-        <rect x="5" y="11" width="3" height="8" fill="#3B2848"/>
-        <rect x="24" y="11" width="3" height="8" fill="#3B2848"/>
-        <rect x="26" y="16" width="3" height="2" fill="#3B2848"/>
-        <rect x="5" y="10" width="4" height="4" fill="#FF85B3"/>
-        <rect x="18" y="4" width="4" height="3" fill="#FB923C"/>
-        <rect x="22" y="4" width="4" height="3" fill="#38BDF8"/>
-        <rect x="8" y="9" width="16" height="12" fill="#F5C396"/>
-        <rect x="10" y="14" width="3" height="2" fill="#271832"/>
-        <rect x="19" y="14" width="3" height="2" fill="#271832"/>
-        <rect x="9" y="17" width="3" height="2" fill="#FB7185"/>
-        <rect x="20" y="17" width="3" height="2" fill="#FB7185"/>
-        <rect x="13" y="18" width="6" height="2" fill="#E06C88"/>
-        <rect x="13" y="21" width="6" height="3" fill="#E3A878"/>
-        <rect x="7" y="24" width="18" height="8" fill="#FFFFFF"/>
-        <rect x="7" y="24" width="5" height="8" fill="#84CC16"/>
-        <rect x="20" y="24" width="5" height="8" fill="#F43F5E"/>
-        <rect x="23" y="17" width="4" height="8" fill="#F5C396"/>
-        <rect x="22" y="15" width="4" height="4" fill="#F5C396"/>
-      </svg>`
-    }
-  ],
-
-  ITEMS: [
-    { id: 'grapes', category: 'fruits', zh: '葡萄', en: 'Grapes', bg: '#F3E8FF', defaultCents: 250,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#65A30D"/><rect x="5" y="3" width="6" height="1" fill="#84CC16"/><rect x="4" y="5" width="3" height="3" fill="#9333EA"/><rect x="9" y="5" width="3" height="3" fill="#9333EA"/><rect x="6" y="6" width="4" height="3" fill="#A855F7"/><rect x="5" y="8" width="3" height="3" fill="#7E22CE"/><rect x="8" y="8" width="3" height="3" fill="#9333EA"/><rect x="6" y="11" width="4" height="3" fill="#7E22CE"/></svg>` },
-    { id: 'banana', category: 'fruits', zh: '香蕉', en: 'Banana', bg: '#FEF9C3', defaultCents: 120,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="10" y="2" width="2" height="2" fill="#78350F"/><rect x="9" y="4" width="3" height="3" fill="#FACC15"/><rect x="7" y="6" width="4" height="4" fill="#FDE047"/><rect x="4" y="9" width="6" height="3" fill="#FACC15"/><rect x="3" y="11" width="4" height="2" fill="#EAB308"/><rect x="2" y="12" width="2" height="1" fill="#78350F"/></svg>` },
-    { id: 'watermelon', category: 'fruits', zh: '西瓜', en: 'Watermelon', bg: '#DCFCE7', defaultCents: 350,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="8" width="12" height="3" fill="#16A34A"/><rect x="3" y="11" width="10" height="2" fill="#15803D"/><rect x="3" y="7" width="10" height="2" fill="#BBF7D0"/><rect x="4" y="4" width="8" height="3" fill="#F43F5E"/><rect x="6" y="2" width="4" height="2" fill="#FB7185"/><rect x="6" y="5" width="1" height="1" fill="#3B2848"/><rect x="9" y="5" width="1" height="1" fill="#3B2848"/></svg>` },
-    { id: 'strawberry', category: 'fruits', zh: '草莓', en: 'Strawberry', bg: '#FFE4E6', defaultCents: 280,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="5" y="2" width="6" height="2" fill="#22C55E"/><rect x="7" y="1" width="2" height="1" fill="#16A34A"/><rect x="4" y="4" width="8" height="5" fill="#F43F5E"/><rect x="5" y="9" width="6" height="3" fill="#E11D48"/><rect x="6" y="12" width="4" height="2" fill="#BE123C"/><rect x="6" y="6" width="1" height="1" fill="#FEF08A"/><rect x="9" y="6" width="1" height="1" fill="#FEF08A"/><rect x="7" y="9" width="1" height="1" fill="#FEF08A"/></svg>` },
-    { id: 'mangosteen', category: 'fruits', zh: '山竹', en: 'Mangosteen', bg: '#F3E8FF', defaultCents: 320,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#16A34A"/><rect x="5" y="3" width="6" height="2" fill="#4ADE80"/><rect x="4" y="5" width="8" height="7" fill="#581C87"/><rect x="5" y="12" width="6" height="2" fill="#3B0764"/><rect x="6" y="6" width="2" height="2" fill="#7E22CE"/></svg>` },
-    { id: 'durian', category: 'fruits', zh: '榴莲', en: 'Durian', bg: '#ECFCCB', defaultCents: 480,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="1" width="2" height="2" fill="#78350F"/><rect x="4" y="3" width="8" height="10" fill="#84CC16"/><rect x="3" y="5" width="10" height="6" fill="#65A30D"/><rect x="5" y="5" width="2" height="2" fill="#FEF08A"/><rect x="9" y="5" width="2" height="2" fill="#FEF08A"/><rect x="5" y="9" width="2" height="2" fill="#FEF08A"/><rect x="9" y="9" width="2" height="2" fill="#FEF08A"/></svg>` },
-    { id: 'orange', category: 'fruits', zh: '橙子', en: 'Orange', bg: '#FFEDD5', defaultCents: 150,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="3" height="2" fill="#22C55E"/><rect x="4" y="4" width="8" height="8" fill="#F97316"/><rect x="3" y="6" width="10" height="4" fill="#FB923C"/><rect x="5" y="6" width="2" height="2" fill="#FED7AA"/></svg>` },
-    { id: 'peach', category: 'fruits', zh: '桃子', en: 'Peach', bg: '#FCE7F3', defaultCents: 180,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="3" height="2" fill="#22C55E"/><rect x="4" y="4" width="8" height="7" fill="#FB7185"/><rect x="5" y="11" width="6" height="2" fill="#F43F5E"/><rect x="7" y="13" width="2" height="1" fill="#E11D48"/><rect x="5" y="5" width="3" height="3" fill="#FECDD3"/></svg>` },
-    { id: 'kiwi', category: 'fruits', zh: '奇异果', en: 'Kiwi', bg: '#DCFCE7', defaultCents: 160,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="4" width="10" height="8" fill="#92400E"/><rect x="4" y="5" width="8" height="6" fill="#84CC16"/><rect x="6" y="7" width="4" height="2" fill="#FEF9C3"/><rect x="5" y="6" width="1" height="1" fill="#3B2848"/><rect x="10" y="6" width="1" height="1" fill="#3B2848"/><rect x="5" y="9" width="1" height="1" fill="#3B2848"/><rect x="10" y="9" width="1" height="1" fill="#3B2848"/></svg>` },
-    { id: 'pineapple', category: 'fruits', zh: '菠萝', en: 'Pineapple', bg: '#FEF9C3', defaultCents: 290,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="1" width="4" height="2" fill="#16A34A"/><rect x="4" y="3" width="8" height="2" fill="#22C55E"/><rect x="4" y="5" width="8" height="9" fill="#FACC15"/><rect x="5" y="7" width="2" height="2" fill="#D97706"/><rect x="9" y="7" width="2" height="2" fill="#D97706"/><rect x="7" y="10" width="2" height="2" fill="#D97706"/></svg>` },
-    { id: 'lemon', category: 'fruits', zh: '柠檬', en: 'Lemon', bg: '#FEFCE8', defaultCents: 110,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="7" width="2" height="2" fill="#EAB308"/><rect x="12" y="7" width="2" height="2" fill="#EAB308"/><rect x="4" y="5" width="8" height="6" fill="#FDE047"/><rect x="5" y="4" width="6" height="8" fill="#FACC15"/><rect x="6" y="6" width="3" height="2" fill="#FEF9C3"/></svg>` },
-    { id: 'asian_pear', category: 'fruits', zh: '雪梨', en: 'Pear', bg: '#FEF9C3', defaultCents: 140,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#78350F"/><rect x="5" y="4" width="6" height="8" fill="#FDE047"/><rect x="4" y="6" width="8" height="5" fill="#FEF08A"/><rect x="6" y="12" width="4" height="1" fill="#EAB308"/><rect x="6" y="6" width="1" height="1" fill="#CA8A04"/><rect x="9" y="8" width="1" height="1" fill="#CA8A04"/></svg>` },
-
-    { id: 'cabbage', category: 'vegetables', zh: '包菜', en: 'Cabbage', bg: '#DCFCE7', defaultCents: 130,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="4" y="3" width="8" height="10" fill="#4ADE80"/><rect x="3" y="5" width="10" height="6" fill="#22C55E"/><rect x="5" y="5" width="6" height="6" fill="#BBF7D0"/><rect x="6" y="6" width="4" height="4" fill="#86EFAC"/></svg>` },
-    { id: 'peanuts', category: 'vegetables', zh: '花生', en: 'Peanuts', bg: '#FEF3C7', defaultCents: 190,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="5" y="2" width="6" height="4" fill="#F59E0B"/><rect x="6" y="6" width="4" height="3" fill="#D97706"/><rect x="5" y="9" width="6" height="5" fill="#F59E0B"/><rect x="7" y="4" width="2" height="8" fill="#FDE68A"/></svg>` },
-    { id: 'broccoli', category: 'vegetables', zh: '西兰花', en: 'Broccoli', bg: '#DCFCE7', defaultCents: 170,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="4" y="3" width="8" height="4" fill="#16A34A"/><rect x="3" y="5" width="10" height="3" fill="#15803D"/><rect x="6" y="8" width="4" height="6" fill="#86EFAC"/><rect x="7" y="9" width="2" height="4" fill="#4ADE80"/></svg>` },
-    { id: 'eggs', category: 'vegetables', zh: '鸡蛋', en: 'Eggs', bg: '#FFF7ED', defaultCents: 220,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="5" width="5" height="7" fill="#FDE68A"/><rect x="4" y="4" width="3" height="9" fill="#FEF3C7"/><rect x="8" y="6" width="5" height="7" fill="#FDBA74"/><rect x="9" y="5" width="3" height="9" fill="#FED7AA"/></svg>` },
-
-    { id: 'roast_chicken', category: 'fresh', zh: '烧鸡', en: 'Roast Chicken', bg: '#FFEDD5', defaultCents: 450,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="6" width="9" height="6" fill="#D97706"/><rect x="4" y="4" width="7" height="2" fill="#F59E0B"/><rect x="11" y="9" width="3" height="2" fill="#FEF3C7"/><rect x="13" y="8" width="1" height="4" fill="#FFFFFF"/><rect x="5" y="7" width="4" height="2" fill="#FBBF24"/></svg>` },
-    { id: 'fish', category: 'fresh', zh: '鱼', en: 'Fish', bg: '#E0F2FE', defaultCents: 310,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="4" y="5" width="7" height="6" fill="#38BDF8"/><rect x="3" y="6" width="9" height="4" fill="#7DD3FC"/><rect x="12" y="4" width="2" height="8" fill="#0284C7"/><rect x="5" y="7" width="1" height="1" fill="#3B2848"/><rect x="7" y="6" width="3" height="3" fill="#BAE6FD"/></svg>` },
-    { id: 'lobster', category: 'fresh', zh: '龙虾', en: 'Lobster', bg: '#FFE4E6', defaultCents: 490,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="2" width="3" height="3" fill="#EF4444"/><rect x="10" y="2" width="3" height="3" fill="#EF4444"/><rect x="6" y="4" width="4" height="8" fill="#DC2626"/><rect x="5" y="6" width="6" height="4" fill="#F87171"/><rect x="5" y="12" width="6" height="2" fill="#B91C1C"/></svg>` },
-    { id: 'crab', category: 'fresh', zh: '螃蟹', en: 'Crab', bg: '#FFEDD5', defaultCents: 420,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="3" width="3" height="3" fill="#F97316"/><rect x="11" y="3" width="3" height="3" fill="#F97316"/><rect x="4" y="6" width="8" height="5" fill="#EA580C"/><rect x="2" y="8" width="2" height="4" fill="#FB923C"/><rect x="12" y="8" width="2" height="4" fill="#FB923C"/><rect x="6" y="7" width="1" height="1" fill="#3B2848"/><rect x="9" y="7" width="1" height="1" fill="#3B2848"/></svg>` },
-
-    { id: 'cutting_board', category: 'kitchenware', zh: '菜板', en: 'Cutting Board', bg: '#FEF3C7', defaultCents: 240,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="2" width="4" height="2" fill="#D97706"/><rect x="4" y="4" width="8" height="10" fill="#F59E0B"/><rect x="5" y="5" width="6" height="8" fill="#FBBF24"/><rect x="7" y="3" width="2" height="1" fill="#FFFDF9"/></svg>` },
-    { id: 'fork', category: 'kitchenware', zh: '叉子', en: 'Fork', bg: '#F1F5F9', defaultCents: 80,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="5" y="2" width="1" height="4" fill="#94A3B8"/><rect x="7" y="2" width="2" height="4" fill="#94A3B8"/><rect x="10" y="2" width="1" height="4" fill="#94A3B8"/><rect x="5" y="6" width="6" height="2" fill="#64748B"/><rect x="7" y="8" width="2" height="6" fill="#94A3B8"/></svg>` },
-    { id: 'butter_knife', category: 'kitchenware', zh: '黄油刀', en: 'Butter Knife', bg: '#F1F5F9', defaultCents: 90,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="3" height="6" fill="#CBD5E1"/><rect x="7" y="2" width="1" height="6" fill="#94A3B8"/><rect x="7" y="8" width="2" height="6" fill="#F59E0B"/></svg>` },
-    { id: 'plate', category: 'kitchenware', zh: '碟子', en: 'Plate', bg: '#E0F2FE', defaultCents: 150,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="6" width="12" height="4" fill="#93C5FD"/><rect x="4" y="5" width="8" height="6" fill="#DBEAFE"/><rect x="5" y="7" width="6" height="2" fill="#FFFFFF"/></svg>` },
-    { id: 'bowl', category: 'kitchenware', zh: '碗', en: 'Bowl', bg: '#FCE7F3', defaultCents: 140,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="6" width="10" height="2" fill="#F472B6"/><rect x="4" y="8" width="8" height="3" fill="#EC4899"/><rect x="6" y="11" width="4" height="2" fill="#DB2777"/></svg>` },
-    { id: 'spoon', category: 'kitchenware', zh: '勺子', en: 'Spoon', bg: '#F1F5F9', defaultCents: 75,
-      svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="2" width="4" height="5" fill="#CBD5E1"/><rect x="7" y="3" width="2" height="3" fill="#F8FAFC"/><rect x="7" y="7" width="2" height="7" fill="#94A3B8"/></svg>` }
-  ],
-
-  allItems: [],
-  pricesCents: {},
-  stockMap: {},
-
-  generatePixelIcon(seedStr = 'item') {
-    const palettes = ['#FF85B3', '#4ADE80', '#38BDF8', '#FACC15', '#B388FF', '#FB923C'];
-    let hash = 0;
-    for (let i = 0; i < seedStr.length; i++) {
-      hash = ((hash << 5) - hash) + seedStr.charCodeAt(i);
-      hash |= 0;
-    }
-    const mainColor = palettes[Math.abs(hash) % palettes.length];
-    const accentColor = palettes[Math.abs(hash >> 3) % palettes.length];
-
-    return `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art">
-      <rect x="4" y="3" width="8" height="10" fill="${mainColor}"/>
-      <rect x="3" y="5" width="10" height="6" fill="${mainColor}"/>
-      <rect x="5" y="5" width="6" height="6" fill="${accentColor}"/>
-      <rect x="6" y="2" width="4" height="1" fill="#16A34A"/>
-      <rect x="6" y="7" width="1" height="1" fill="#3B2848"/>
-      <rect x="9" y="7" width="1" height="1" fill="#3B2848"/>
-      <rect x="7" y="9" width="2" height="1" fill="#FFFDF9"/>
-    </svg>`;
-  },
-
-  syncCatalog() {
-    const customItems = StorageManager.get(StorageManager.KEYS.CUSTOM_PRODUCTS, []);
-    const deletedIds = StorageManager.get(StorageManager.KEYS.DELETED_PRODUCTS, []);
-
-    const normalizedCustom = customItems.map(item => ({
-      ...item,
-      bg: item.bg || '#FFE4E6',
-      svg: item.svg || this.generatePixelIcon(item.id || item.en)
-    }));
-
-    const mergedMap = new Map();
-    [...this.ITEMS, ...normalizedCustom].forEach(item => {
-      if (!deletedIds.includes(item.id)) {
-        mergedMap.set(item.id, item);
-      }
-    });
-
-    this.allItems = Array.from(mergedMap.values());
-    return this.allItems;
-  },
-
-  initPrices() {
-    this.syncCatalog();
-    const savedPrices = StorageManager.get(StorageManager.KEYS.PRICES, {});
-    const savedStock = StorageManager.get(StorageManager.KEYS.STOCK, {});
-
-    let pricesChanged = false;
-    let stockChanged = false;
-
-    this.allItems.forEach(item => {
-      if (typeof savedPrices[item.id] !== 'number') {
-        savedPrices[item.id] = typeof item.defaultCents === 'number' ? item.defaultCents : 150;
-        pricesChanged = true;
-      }
-      if (typeof savedStock[item.id] !== 'number') {
-        savedStock[item.id] = 20;
-        stockChanged = true;
-      }
-    });
-
-    this.pricesCents = savedPrices;
-    this.stockMap = savedStock;
-
-    if (pricesChanged) StorageManager.set(StorageManager.KEYS.PRICES, this.pricesCents);
-    if (stockChanged) StorageManager.set(StorageManager.KEYS.STOCK, this.stockMap);
-  },
-
-  getPriceCents(id) {
-    return typeof this.pricesCents[id] === 'number' ? this.pricesCents[id] : 100;
-  },
-
-  updatePriceCents(id, cents) {
-    const cleanCents = Math.max(10, Math.round(Number(cents) || 50));
-    this.pricesCents[id] = cleanCents;
-    StorageManager.set(StorageManager.KEYS.PRICES, this.pricesCents);
-  },
-
-  getStock(id) {
-    return typeof this.stockMap[id] === 'number' ? Math.max(0, Math.floor(this.stockMap[id])) : 0;
-  },
-
-  setStock(id, qty) {
-    const cleanQty = Math.max(0, Math.floor(Number(qty) || 0));
-    this.stockMap[id] = cleanQty;
-    StorageManager.set(StorageManager.KEYS.STOCK, this.stockMap);
-  },
-
-  addProduct({ zh, en, category = 'fruits', priceCents = 150, stock = 20, bg = '#FFE4E6' }) {
-    this.syncCatalog();
-    const cleanZh = String(zh || '').trim();
-    const cleanEn = String(en || '').trim();
-    const id = `custom_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-
-    const newProduct = {
-      id,
-      category,
-      zh: cleanZh,
-      en: cleanEn,
-      bg,
-      svg: this.generatePixelIcon(`${cleanEn}_${id}`)
-    };
-
-    const customItems = StorageManager.get(StorageManager.KEYS.CUSTOM_PRODUCTS, []);
-    customItems.push(newProduct);
-    StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, customItems);
-
-    this.pricesCents[id] = Math.max(10, Math.round(Number(priceCents) || 150));
-    this.stockMap[id] = Math.max(0, Math.floor(Number(stock) || 0));
-    StorageManager.set(StorageManager.KEYS.PRICES, this.pricesCents);
-    StorageManager.set(StorageManager.KEYS.STOCK, this.stockMap);
-
-    this.syncCatalog();
-    CloudSyncManager.pushToCloud({ silent: true });
-    return newProduct;
-  },
-
-  deleteProduct(id) {
-    const customItems = StorageManager.get(StorageManager.KEYS.CUSTOM_PRODUCTS, []);
-    StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, customItems.filter(item => item.id !== id));
-
-    const deletedIds = StorageManager.get(StorageManager.KEYS.DELETED_PRODUCTS, []);
-    if (!deletedIds.includes(id)) {
-      deletedIds.push(id);
-      StorageManager.set(StorageManager.KEYS.DELETED_PRODUCTS, deletedIds);
-    }
-
-    delete this.pricesCents[id];
-    delete this.stockMap[id];
-    StorageManager.set(StorageManager.KEYS.PRICES, this.pricesCents);
-    StorageManager.set(StorageManager.KEYS.STOCK, this.stockMap);
-
-    CartEngine.removeItem(id);
-    this.syncCatalog();
-    CloudSyncManager.pushToCloud({ silent: true });
-  },
-
-  getById(id) {
-    if (!this.allItems.length) this.syncCatalog();
-    return this.allItems.find(item => item.id === id);
-  }
-};
-
-/**
- * 购物车与整数分（Cents）金额计算引擎
- */
-const CartEngine = {
-  BAG_UNIT_CENTS: 10,
-  items: {},
-  meta: {
-    isMember: false,
-    memberPhone: '',
-    bagCount: 0,
-    discountPercent: 0
-  },
-
-  init() {
-    this.items = StorageManager.get(StorageManager.KEYS.CART, {});
-    const savedMeta = StorageManager.get(StorageManager.KEYS.META, {});
-    this.meta = {
-      isMember: Boolean(savedMeta.isMember),
-      memberPhone: savedMeta.memberPhone || '',
-      bagCount: Math.max(0, Math.floor(Number(savedMeta.bagCount) || 0)),
-      discountPercent: Math.max(0, Math.floor(Number(savedMeta.discountPercent) || 0))
-    };
-  },
-
-  save() {
-    StorageManager.set(StorageManager.KEYS.CART, this.items);
-    StorageManager.set(StorageManager.KEYS.META, this.meta);
-  },
-
-  formatCents(cents) {
-    const sign = cents < 0 ? '-' : '';
-    const abs = Math.abs(Math.round(cents));
-    return `${sign}$${(abs / 100).toFixed(2)}`;
-  },
-
-  setItemQty(productId, qty) {
-    const cleanQty = Math.max(0, Math.floor(Number(qty) || 0));
-    if (cleanQty === 0) {
-      delete this.items[productId];
-    } else {
-      this.items[productId] = cleanQty;
-    }
-    this.save();
-  },
-
-  addOne(productId) {
-    const current = this.getItemQty(productId);
-    const maxStock = ProductCatalog.getStock(productId);
-    if (current + 1 > maxStock) return false;
-    this.setItemQty(productId, current + 1);
-    return true;
-  },
-
-  getItemQty(productId) {
-    return this.items[productId] || 0;
-  },
-
-  removeItem(productId) {
-    delete this.items[productId];
-    this.save();
-  },
-
-  getTotalCount() {
-    return Object.values(this.items).reduce((sum, q) => sum + q, 0);
-  },
-
-  getSummary() {
-    let goodsSubtotalCents = 0;
-    const list = [];
-
-    Object.entries(this.items).forEach(([id, qty]) => {
-      const product = ProductCatalog.getById(id);
-      const maxStock = ProductCatalog.getStock(id);
-      const validQty = Math.min(qty, maxStock > 0 ? maxStock : qty);
-      if (product && validQty > 0) {
-        const unitCents = ProductCatalog.getPriceCents(id);
-        const lineCents = unitCents * validQty;
-        goodsSubtotalCents += lineCents;
-        list.push({ ...product, qty: validQty, unitCents, lineCents });
-      }
-    });
-
-    const bagCount = Math.max(0, Math.floor(Number(this.meta.bagCount) || 0));
-    const bagCents = bagCount * this.BAG_UNIT_CENTS;
-    const subtotalCents = goodsSubtotalCents + bagCents;
-
-    const discountRate = this.meta.discountPercent || 0;
-    const discountCents = Math.round(goodsSubtotalCents * (discountRate / 100));
-    const finalCents = Math.max(0, subtotalCents - discountCents);
-
-    return {
-      list,
-      totalCount: this.getTotalCount(),
-      goodsSubtotalCents,
-      bagCount,
-      bagCents,
-      subtotalCents,
-      discountRate,
-      discountCents,
-      finalCents
-    };
-  },
-
-  resetForNextCustomer() {
-    this.items = {};
-    this.meta = {
-      isMember: false,
-      memberPhone: '',
-      bagCount: 0,
-      discountPercent: 0
-    };
-    this.save();
-  }
-};
-
-/**
- * 多页面公共顶部栏、鉴权与自动云端拉取 (SharedUI)
- */
-const SharedUI = {
-  initPage(options = { requireAuth: true, autoPullCloud: true }) {
-    CloudSyncManager.captureUrlParam();
-    ProductCatalog.initPrices();
-    CartEngine.init();
-    SpeechManager.initVoices();
-
-    const staff = StorageManager.get(StorageManager.KEYS.STAFF, null);
-    if (options.requireAuth && (!staff || !staff.name)) {
-      window.location.href = 'index.html';
-      return null;
-    }
-
-    if (options.requireAuth && staff) {
-      this.renderHeader(staff);
-    }
-
-    if (options.autoPullCloud !== false && CloudSyncManager.getSheetUrl()) {
-      CloudSyncManager.pullFromCloud({
-        silent: true,
-        onUpdated: () => {
-          if (staff) this.renderHeader(staff);
-          if (typeof window.renderProducts === 'function') window.renderProducts();
-          if (typeof window.renderWarehouseList === 'function') window.renderWarehouseList();
-          const starsEl = document.getElementById('loginTotalStars');
-          const ordersEl = document.getElementById('loginTotalOrders');
-          if (starsEl && ordersEl) {
-            const r = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
-            starsEl.textContent = r.stars;
-            ordersEl.textContent = r.orders;
-          }
-        }
-      });
-    }
-
-    return staff;
-  },
-
-  renderHeader(staff) {
-    const headerEl = document.getElementById('sharedHeader');
-    if (!headerEl) return;
-
-    const rewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
-    const avatarObj = ProductCatalog.AVATARS.find(a => a.id === staff.avatarId) || ProductCatalog.AVATARS[0];
-    const hasCloud = Boolean(CloudSyncManager.getSheetUrl());
-
-    headerEl.innerHTML = `
-      <div class="max-w-7xl mx-auto pixel-box-sm bg-white/95 backdrop-blur px-3 py-2 sm:px-5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-[#3B2848] flex items-center justify-center overflow-hidden shrink-0" style="background-color:${avatarObj.bg};">
-            ${avatarObj.svg}
-          </div>
-          <div>
-            <div class="flex items-center gap-1.5">
-              <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-[#EFE6FF] text-[#7C4DFF] border border-[#3B2848]">Cashier / 收银员</span>
-              <span class="font-extrabold text-sm sm:text-base text-[#3B2848]">${staff.name}</span>
-              ${hasCloud ? '<span title="已连接 Google Sheet 云端同步" class="text-xs">☁️</span>' : ''}
-            </div>
-            <div class="flex items-center gap-3 text-xs font-bold mt-0.5 text-[#6B4C7A]">
-              <span class="flex items-center gap-1 text-[#CA8A04]">⭐ <span>${rewards.stars}</span> 颗星</span>
-              <span class="flex items-center gap-1 text-[#0284C7]">🧾 <span>${rewards.orders}</span> 单</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <button id="btnToggleLang" onclick="SpeechManager.toggleLanguage()" class="pixel-btn btn-yellow px-3 py-1.5 text-xs sm:text-sm font-black">
-            <span id="langBtnIcon">🇨🇳</span>
-            <span id="langBtnLabel">中 / EN (中文)</span>
-          </button>
-          <button onclick="SharedUI.logout()" class="pixel-btn btn-white px-2.5 py-1.5 text-xs sm:text-sm text-[#D95B8A]">
-            🚪 <span class="hidden sm:inline">交班 / Exit</span>
-          </button>
-        </div>
-      </div>
-    `;
-    SpeechManager.initUI();
-  },
-
-  logout() {
-    SoundFX.playBeep();
-    SpeechManager.stop();
-    StorageManager.remove(StorageManager.KEYS.STAFF);
-    window.location.href = 'index.html';
-  },
-
-  showToast(message) {
-    let container = document.getElementById('toastContainer');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'toastContainer';
-      container.className = 'fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2 w-11/12 max-w-md';
-      document.body.appendChild(container);
-    }
-    const toast = document.createElement('div');
-    toast.className = 'pixel-box-sm bg-[#FFFDF9] px-4 py-2.5 text-xs sm:text-sm font-black text-[#3B2848] shadow-lg text-center';
-    toast.textContent = message;
-    container.appendChild(toast);
-
-    setTimeout(() => {
-      toast.style.opacity = '0';
-      toast.style.transition = 'opacity 0.25s ease';
-      setTimeout(() => toast.remove(), 260);
-    }, 3200);
-  }
-};
+// ... existing code ...
