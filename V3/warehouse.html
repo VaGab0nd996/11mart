@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>XIANG YI'S SUPERMART - 仓库管理 | Warehouse Manager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="pb-12">
+
+  <header id="sharedHeader" class="sticky top-0 z-40 px-3 pt-3 pb-2"></header>
+
+  <main class="max-w-6xl mx-auto px-3 sm:px-4 pt-2">
+    <div class="pixel-box bg-[#FFFDF9] p-4 sm:p-6">
+      <!-- 标题与管理员身份展示 -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b-3 border-dashed border-[#3B2848]/20">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-xl sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
+              <span>📦</span>
+              <span>仓库管理员后台 / Warehouse Manager</span>
+            </h2>
+            <span class="px-3 py-1 rounded-full bg-[#E0F2FE] border-2 border-[#3B2848] text-xs font-black text-[#0284C7]">
+              👷 管理员：<span id="warehouseAdminBadge">ADMIN</span>
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A] mt-1">
+            调整商品库存与单价、新增或下架货品，支持一键导出/导入存档码跨设备同步！
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a href="index.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-white px-3.5 py-2 text-xs sm:text-sm">
+            🏠 首页 / Home
+          </a>
+          <a href="scan.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-mint px-3.5 py-2 text-xs sm:text-sm">
+            📟 去扫描台 / Go Scan
+          </a>
+        </div>
+      </div>
+
+      <!-- 跨设备存档码同步区（解决换手机/电脑后积分、定价、库存、新增商品不同步问题） -->
+      <section class="pixel-box-sm bg-[#FEF9C3]/80 p-4 sm:p-5 my-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-black text-[#CA8A04] flex items-center gap-1.5">
+              <span>🔄</span>
+              <span>跨设备数据同步 / Sync Across Devices</span>
+            </h3>
+            <p class="text-xs font-bold text-[#6B4C7A] mt-0.5">
+              换新手机或电脑登录时，粘贴之前导出的「超市存档码」，即可瞬间恢复所有星星积分、定价、库存与新增商品！
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2 shrink-0">
+            <button type="button" onclick="handleExportSyncCode()" class="pixel-btn btn-yellow px-3.5 py-2 text-xs sm:text-sm">
+              📤 导出并复制存档码
+            </button>
+            <button type="button" onclick="openImportSyncModal()" class="pixel-btn btn-purple px-3.5 py-2 text-xs sm:text-sm">
+              📥 粘贴导入存档码
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 新增货品表单 -->
+      <section class="pixel-box-sm bg-[#E0F2FE]/60 p-4 sm:p-5 my-5">
+        <h3 class="text-base sm:text-lg font-black text-[#0284C7] mb-3 flex items-center gap-1.5">
+          <span>✨</span>
+          <span>上架新货品 / Add New Product</span>
+        </h3>
+
+        <form id="addProductForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div>
+            <label for="newZhInput" class="block text-xs font-extrabold text-[#3B2848] mb-1">
+              中文名称 / Chinese <span class="text-[#FF85B3]">*</span>
+            </label>
+            <input type="text" id="newZhInput" class="pixel-input w-full px-3 py-2 text-sm" placeholder="如：芒果" maxlength="12" required />
+          </div>
+
+          <div>
+            <label for="newEnInput" class="block text-xs font-extrabold text-[#3B2848] mb-1">
+              英文名称 / English <span class="text-[#FF85B3]">*</span>
+            </label>
+            <input type="text" id="newEnInput" class="pixel-input w-full px-3 py-2 text-sm" placeholder="如：Mango" maxlength="20" required />
+          </div>
+
+          <div>
+            <label for="newCatSelect" class="block text-xs font-extrabold text-[#3B2848] mb-1">
+              所属分类 / Category
+            </label>
+            <select id="newCatSelect" class="pixel-input w-full px-3 py-2 text-sm">
+              <option value="fruits">🍓 水果 Fruits</option>
+              <option value="vegetables">🥦 蔬菜 Vegetables</option>
+              <option value="fresh">🦞 生鲜 Fresh Food</option>
+              <option value="kitchenware">🍽️ 餐具 Kitchenware</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="newPriceInput" class="block text-xs font-extrabold text-[#3B2848] mb-1">
+              单价 / Price ($)
+            </label>
+            <input type="number" id="newPriceInput" step="0.01" min="0.10" max="99.99" value="2.50" class="pixel-input w-full px-3 py-2 text-sm" required />
+          </div>
+
+          <div>
+            <label for="newStockInput" class="block text-xs font-extrabold text-[#3B2848] mb-1">
+              初始库存 / Stock
+            </label>
+            <input type="number" id="newStockInput" min="0" max="999" value="20" class="pixel-input w-full px-3 py-2 text-sm" required />
+          </div>
+
+          <button type="submit" class="pixel-btn btn-pink py-2.5 px-4 text-sm w-full">
+            ➕ 上架货品
+          </button>
+        </form>
+      </section>
+
+      <!-- 筛选与搜索 -->
+      <div class="flex flex-col sm:flex-row gap-3 mb-4">
+        <input
+          type="text"
+          id="warehouseSearch"
+          oninput="renderWarehouseList()"
+          class="pixel-input flex-1 px-3.5 py-2 text-sm"
+          placeholder="筛选货品中英文名称，如：草莓 / Strawberry..."
+        />
+        <select id="warehouseCatFilter" onchange="renderWarehouseList()" class="pixel-input px-3.5 py-2 text-sm">
+          <option value="all">🌈 全部分类</option>
+          <option value="fruits">🍓 水果 Fruits</option>
+          <option value="vegetables">🥦 蔬菜 Vegetables</option>
+          <option value="fresh">🦞 生鲜 Fresh Food</option>
+          <option value="kitchenware">🍽️ 餐具 Kitchenware</option>
+        </select>
+      </div>
+
+      <!-- 仓库货品管理列表 -->
+      <div id="warehouseList" class="space-y-3"></div>
+    </div>
+  </main>
+
+  <!-- 导出/导入存档码弹窗 -->
+  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-[#3B2848]/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="pixel-box bg-[#FFFDF9] max-w-lg w-full p-6">
+      <h3 id="syncModalTitle" class="text-xl font-black text-[#3B2848] text-center">🔄 超市存档码</h3>
+      <p id="syncModalDesc" class="text-xs font-bold text-[#6B4C7A] text-center mt-1"></p>
+
+      <textarea
+        id="syncCodeTextarea"
+        rows="4"
+        class="pixel-input w-full p-3 text-xs font-mono mt-4 break-all"
+        placeholder="在这里粘贴存档码..."
+      ></textarea>
+
+      <div class="grid grid-cols-2 gap-3 mt-4">
+        <button type="button" onclick="closeSyncModal()" class="pixel-btn btn-white py-2.5 text-sm">
+          关闭 / Close
+        </button>
+        <button type="button" id="syncModalActionBtn" class="pixel-btn btn-mint py-2.5 text-sm">
+          确认 / Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    const CATEGORY_LABELS = {
+      fruits: '🍓 水果 Fruits',
+      vegetables: '🥦 蔬菜 Vegetables',
+      fresh: '🦞 生鲜 Fresh Food',
+      kitchenware: '🍽️ 餐具 Kitchenware'
+    };
+
+    function handleExportSyncCode() {
+      SoundFX.playAdd();
+      const code = StorageManager.exportAllData();
+      const modal = document.getElementById('syncModal');
+      const textarea = document.getElementById('syncCodeTextarea');
+      const actionBtn = document.getElementById('syncModalActionBtn');
+
+      document.getElementById('syncModalTitle').textContent = '📤 已生成超市存档码';
+      document.getElementById('syncModalDesc').textContent = '请复制下方完整代码发到微信/备忘录，在另一台设备粘贴导入即可同步！';
+      textarea.value = code;
+      textarea.readOnly = true;
+
+      actionBtn.textContent = '📋 一键复制 / Copy';
+      actionBtn.onclick = () => {
+        textarea.select();
+        navigator.clipboard?.writeText(code);
+        SoundFX.playSuccess();
+        SharedUI.showToast('✅ 存档码已复制！快去另一台设备粘贴吧！');
+      };
+
+      modal.classList.remove('hidden');
+      textarea.select();
+    }
+
+    function openImportSyncModal() {
+      SoundFX.playBeep();
+      const modal = document.getElementById('syncModal');
+      const textarea = document.getElementById('syncCodeTextarea');
+      const actionBtn = document.getElementById('syncModalActionBtn');
+
+      document.getElementById('syncModalTitle').textContent = '📥 导入超市存档码';
+      document.getElementById('syncModalDesc').textContent = '在下方粘贴从另一台设备复制的存档码，点击确认恢复所有积分、定价与货品：';
+      textarea.value = '';
+      textarea.readOnly = false;
+
+      actionBtn.textContent = '✅ 确认恢复数据';
+      actionBtn.onclick = () => {
+        const ok = StorageManager.importAllData(textarea.value);
+        if (!ok) {
+          SoundFX.playError();
+          SharedUI.showToast('⚠️ 存档码格式不正确，请检查是否复制完整！');
+          return;
+        }
+        SoundFX.playSuccess();
+        ProductCatalog.initPrices();
+        renderWarehouseList();
+        closeSyncModal();
+        SharedUI.showToast('🎉 数据同步成功！所有星星、定价与货品已恢复！');
+      };
+
+      modal.classList.remove('hidden');
+      setTimeout(() => textarea.focus(), 60);
+    }
+
+    function closeSyncModal() {
+      SoundFX.playBeep();
+      document.getElementById('syncModal').classList.add('hidden');
+    }
+
+    function renderWarehouseList() {
+      const container = document.getElementById('warehouseList');
+      const query = (document.getElementById('warehouseSearch').value || '').trim().toLowerCase();
+      const cat = document.getElementById('warehouseCatFilter').value;
+
+      const items = ProductCatalog.allItems.filter(item => {
+        const matchCat = cat === 'all' || item.category === cat;
+        const matchQ = !query || item.zh.toLowerCase().includes(query) || item.en.toLowerCase().includes(query);
+        return matchCat && matchQ;
+      });
+
+      if (items.length === 0) {
+        container.innerHTML = `
+          <div class="pixel-box-sm bg-[#FFF9F2] p-8 text-center font-extrabold text-gray-500">
+            没有找到符合条件的货品哦 / No items found.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = items.map(item => {
+        const priceDollars = (ProductCatalog.getPriceCents(item.id) / 100).toFixed(2);
+        const stockQty = ProductCatalog.getStock(item.id);
+
+        return `
+          <div class="pixel-box-sm bg-white p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-14 h-14 rounded-xl border-2 border-[#3B2848] p-1.5 flex items-center justify-center shrink-0" style="background-color: ${item.bg};">
+                ${item.svg}
+              </div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-black text-base text-[#3B2848]">${item.zh}</span>
+                  <span class="text-xs sm:text-sm font-extrabold text-[#7C4DFF]">${item.en}</span>
+                  <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#EFE6FF] text-[#6B4C7A]">
+                    ${CATEGORY_LABELS[item.category] || item.category}
+                  </span>
+                </div>
+                <div class="text-xs font-bold text-gray-500 mt-1">
+                  当前单价：<span class="text-[#16A34A]">$${priceDollars}</span> · 当前库存：<span class="text-[#0284C7]">${stockQty} 件</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+              <label class="flex items-center gap-1 text-xs font-extrabold text-[#3B2848]">
+                <span>价钱 $:</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.10"
+                  max="99.99"
+                  id="price_${item.id}"
+                  value="${priceDollars}"
+                  class="pixel-input w-20 px-2 py-1.5 text-sm text-right"
+                />
+              </label>
+
+              <label class="flex items-center gap-1 text-xs font-extrabold text-[#3B2848]">
+                <span>存量:</span>
+                <button type="button" onclick="stepStockInput('${item.id}', -5)" class="pixel-btn btn-white w-7 h-7 text-xs">-5</button>
+                <input
+                  type="number"
+                  min="0"
+                  max="999"
+                  id="stock_${item.id}"
+                  value="${stockQty}"
+                  class="pixel-input w-16 px-2 py-1.5 text-sm text-center"
+                />
+                <button type="button" onclick="stepStockInput('${item.id}', 5)" class="pixel-btn btn-mint w-7 h-7 text-xs">+5</button>
+              </label>
+
+              <button type="button" onclick="saveItemChanges('${item.id}')" class="pixel-btn btn-sky px-3 py-1.5 text-xs sm:text-sm">
+                💾 保存修改
+              </button>
+
+              <button type="button" onclick="removeWarehouseItem('${item.id}')" class="pixel-btn btn-pink px-3 py-1.5 text-xs sm:text-sm">
+                🗑️ 删除
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function stepStockInput(id, delta) {
+      SoundFX.playBeep();
+      const input = document.getElementById(`stock_${id}`);
+      if (!input) return;
+      input.value = Math.max(0, Math.min(999, (parseInt(input.value, 10) || 0) + delta));
+    }
+
+    function saveItemChanges(id) {
+      const product = ProductCatalog.getById(id);
+      const priceInput = document.getElementById(`price_${id}`);
+      const stockInput = document.getElementById(`stock_${id}`);
+      if (!product || !priceInput || !stockInput) return;
+
+      const priceNum = parseFloat(priceInput.value);
+      const stockNum = parseInt(stockInput.value, 10);
+
+      if (isNaN(priceNum) || priceNum < 0.1) {
+        SoundFX.playError();
+        SharedUI.showToast('⚠️ 单价不能低于 $0.10！');
+        return;
+      }
+      if (isNaN(stockNum) || stockNum < 0) {
+        SoundFX.playError();
+        SharedUI.showToast('⚠️ 库存不能为负数！');
+        return;
+      }
+
+      ProductCatalog.updatePriceCents(id, Math.round(priceNum * 100));
+      ProductCatalog.setStock(id, stockNum);
+      SoundFX.playAdd();
+      SpeechManager.speakByMode(`已保存${product.zh}`, `Saved ${product.en}`);
+      SharedUI.showToast(`✅ 已保存「${product.zh}」：单价 $${priceNum.toFixed(2)}，库存 ${stockNum} 件`);
+      renderWarehouseList();
+    }
+
+    function removeWarehouseItem(id) {
+      const product = ProductCatalog.getById(id);
+      if (!product) return;
+
+      SoundFX.playError();
+      SpeechManager.speakByMode(`已删除${product.zh}`, `Deleted ${product.en}`);
+      ProductCatalog.deleteProduct(id);
+      SharedUI.showToast(`🗑️ 已下架并删除「${product.zh} / ${product.en}」`);
+      renderWarehouseList();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const adminName = StorageManager.get(StorageManager.KEYS.WAREHOUSE_ADMIN, '');
+      if (!adminName) {
+        window.location.href = 'index.html';
+        return;
+      }
+
+      SharedUI.initPage({ requireAuth: false });
+      ProductCatalog.initPrices();
+      CartEngine.init();
+
+      document.getElementById('warehouseAdminBadge').textContent = adminName;
+
+      const staff = StorageManager.get(StorageManager.KEYS.STAFF, null);
+      if (staff && staff.name) {
+        SharedUI.renderHeader(staff);
+      }
+
+      renderWarehouseList();
+
+      document.getElementById('addProductForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const zh = document.getElementById('newZhInput').value.trim();
+        const en = document.getElementById('newEnInput').value.trim();
+        const category = document.getElementById('newCatSelect').value;
+        const priceNum = parseFloat(document.getElementById('newPriceInput').value);
+        const stockNum = parseInt(document.getElementById('newStockInput').value, 10);
+
+        if (!zh || !en) {
+          SoundFX.playError();
+          SharedUI.showToast('⚠️ 请同时填写中文和英文货品名称！');
+          return;
+        }
+        if (isNaN(priceNum) || priceNum < 0.1) {
+          SoundFX.playError();
+          SharedUI.showToast('⚠️ 请输入有效的单价（至少 $0.10）！');
+          return;
+        }
+        if (isNaN(stockNum) || stockNum < 0) {
+          SoundFX.playError();
+          SharedUI.showToast('⚠️ 初始库存不能为负数！');
+          return;
+        }
+
+        const created = ProductCatalog.addProduct({
+          zh,
+          en,
+          category,
+          priceCents: Math.round(priceNum * 100),
+          stock: stockNum
+        });
+
+        SoundFX.playSuccess();
+        SpeechManager.speakBilingual(created.zh, created.en);
+        SharedUI.showToast(`🎉 新货品「${created.zh} / ${created.en}」已上架，可在扫描台看到啦！`);
+
+        document.getElementById('newZhInput').value = '';
+        document.getElementById('newEnInput').value = '';
+        document.getElementById('newPriceInput').value = '2.50';
+        document.getElementById('newStockInput').value = '20';
+
+        renderWarehouseList();
+      });
+    });
+  </script>
+</body>
+</html>
