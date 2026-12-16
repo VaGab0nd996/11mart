@@ -30,7 +30,7 @@
             </span>
           </div>
           <p class="text-xs sm:text-sm font-bold text-[#6B4C7A] mt-1">
-            调整商品库存与单价、新增或下架货品，支持一键导出/导入存档码跨设备同步！
+            调整商品库存与单价、新增或下架货品，支持 Google Sheet 云端双向自动同步！
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -43,26 +43,43 @@
         </div>
       </div>
 
-      <!-- 跨设备存档码同步区（解决换手机/电脑后积分、定价、库存、新增商品不同步问题） -->
-      <section class="pixel-box-sm bg-[#FEF9C3]/80 p-4 sm:p-5 my-4">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <!-- Google Sheet 云端双向同步配置区 -->
+      <section class="pixel-box-sm bg-[#DCFCE7]/75 p-4 sm:p-5 my-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-3">
           <div>
-            <h3 class="text-base font-black text-[#CA8A04] flex items-center gap-1.5">
-              <span>🔄</span>
-              <span>跨设备数据同步 / Sync Across Devices</span>
+            <h3 class="text-base font-black text-[#16A34A] flex items-center gap-1.5">
+              <span>☁️</span>
+              <span>Google Sheet 云端双向同步 / Cloud Sync</span>
             </h3>
-            <p class="text-xs font-bold text-[#6B4C7A] mt-0.5">
-              换新手机或电脑登录时，粘贴之前导出的「超市存档码」，即可瞬间恢复所有星星积分、定价、库存与新增商品！
+            <p class="text-xs font-bold text-[#3B2848]/80 mt-0.5">
+              绑定 Google Apps Script 网址后，所有设备的商品定价、库存、新增货品与星星积分都会在联网时自动双向同步！
             </p>
           </div>
-          <div class="flex flex-wrap gap-2 shrink-0">
-            <button type="button" onclick="handleExportSyncCode()" class="pixel-btn btn-yellow px-3.5 py-2 text-xs sm:text-sm">
-              📤 导出并复制存档码
-            </button>
-            <button type="button" onclick="openImportSyncModal()" class="pixel-btn btn-purple px-3.5 py-2 text-xs sm:text-sm">
-              📥 粘贴导入存档码
-            </button>
-          </div>
+          <span id="cloudStatusBadge" class="px-3 py-1 rounded-full bg-white border-2 border-[#3B2848] text-xs font-black text-gray-500 self-start">
+            ⚪ 未连接云端
+          </span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input
+            type="url"
+            id="sheetUrlInput"
+            class="pixel-input flex-1 px-3.5 py-2 text-xs sm:text-sm"
+            placeholder="粘贴 Google Apps Script 网址 (https://script.google.com/macros/s/.../exec)"
+          />
+          <button type="button" onclick="saveAndPullCloud()" class="pixel-btn btn-mint px-4 py-2 text-xs sm:text-sm shrink-0">
+            🔄 保存并拉取云端
+          </button>
+          <button type="button" onclick="pushLocalToCloud()" class="pixel-btn btn-sky px-4 py-2 text-xs sm:text-sm shrink-0">
+            ⬆️ 立即上传本地数据
+          </button>
+        </div>
+
+        <div class="mt-3 pt-2.5 border-t border-dashed border-[#16A34A]/30 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#6B4C7A]">
+          <span id="lastSyncTimeText">最近同步：尚未同步</span>
+          <button type="button" id="btnCopyShareLink" onclick="copyShareGameLink()" class="hidden pixel-btn btn-yellow px-3 py-1 text-xs">
+            🔗 复制带云端配置的专属游戏链接（发给其他设备打开即自动绑定）
+          </button>
         </div>
       </section>
 
@@ -143,30 +160,6 @@
     </div>
   </main>
 
-  <!-- 导出/导入存档码弹窗 -->
-  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-[#3B2848]/65 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="pixel-box bg-[#FFFDF9] max-w-lg w-full p-6">
-      <h3 id="syncModalTitle" class="text-xl font-black text-[#3B2848] text-center">🔄 超市存档码</h3>
-      <p id="syncModalDesc" class="text-xs font-bold text-[#6B4C7A] text-center mt-1"></p>
-
-      <textarea
-        id="syncCodeTextarea"
-        rows="4"
-        class="pixel-input w-full p-3 text-xs font-mono mt-4 break-all"
-        placeholder="在这里粘贴存档码..."
-      ></textarea>
-
-      <div class="grid grid-cols-2 gap-3 mt-4">
-        <button type="button" onclick="closeSyncModal()" class="pixel-btn btn-white py-2.5 text-sm">
-          关闭 / Close
-        </button>
-        <button type="button" id="syncModalActionBtn" class="pixel-btn btn-mint py-2.5 text-sm">
-          确认 / Confirm
-        </button>
-      </div>
-    </div>
-  </div>
-
   <script src="app.js"></script>
   <script>
     const CATEGORY_LABELS = {
@@ -176,63 +169,84 @@
       kitchenware: '🍽️ 餐具 Kitchenware'
     };
 
-    function handleExportSyncCode() {
-      SoundFX.playAdd();
-      const code = StorageManager.exportAllData();
-      const modal = document.getElementById('syncModal');
-      const textarea = document.getElementById('syncCodeTextarea');
-      const actionBtn = document.getElementById('syncModalActionBtn');
+    function refreshCloudUI() {
+      const url = CloudSyncManager.getSheetUrl();
+      const input = document.getElementById('sheetUrlInput');
+      const badge = document.getElementById('cloudStatusBadge');
+      const timeText = document.getElementById('lastSyncTimeText');
+      const shareBtn = document.getElementById('btnCopyShareLink');
 
-      document.getElementById('syncModalTitle').textContent = '📤 已生成超市存档码';
-      document.getElementById('syncModalDesc').textContent = '请复制下方完整代码发到微信/备忘录，在另一台设备粘贴导入即可同步！';
-      textarea.value = code;
-      textarea.readOnly = true;
+      if (input && url && !input.value) {
+        input.value = url;
+      }
 
-      actionBtn.textContent = '📋 一键复制 / Copy';
-      actionBtn.onclick = () => {
-        textarea.select();
-        navigator.clipboard?.writeText(code);
-        SoundFX.playSuccess();
-        SharedUI.showToast('✅ 存档码已复制！快去另一台设备粘贴吧！');
-      };
+      if (url) {
+        badge.textContent = '🟢 已连接 Google Sheet';
+        badge.className = 'px-3 py-1 rounded-full bg-[#DCFCE7] border-2 border-[#3B2848] text-xs font-black text-[#16A34A] self-start';
+        shareBtn.classList.remove('hidden');
+      } else {
+        badge.textContent = '⚪ 未连接云端（仅本地保存）';
+        badge.className = 'px-3 py-1 rounded-full bg-white border-2 border-[#3B2848] text-xs font-black text-gray-500 self-start';
+        shareBtn.classList.add('hidden');
+      }
 
-      modal.classList.remove('hidden');
-      textarea.select();
+      const lastTime = StorageManager.get(StorageManager.KEYS.LAST_SYNC_TIME, '');
+      timeText.textContent = lastTime ? `最近同步时间：${lastTime}` : '最近同步时间：尚未同步';
     }
 
-    function openImportSyncModal() {
+    async function saveAndPullCloud() {
       SoundFX.playBeep();
-      const modal = document.getElementById('syncModal');
-      const textarea = document.getElementById('syncCodeTextarea');
-      const actionBtn = document.getElementById('syncModalActionBtn');
+      const raw = document.getElementById('sheetUrlInput').value.trim();
+      if (!raw) {
+        CloudSyncManager.setSheetUrl('');
+        refreshCloudUI();
+        SharedUI.showToast('已清除云端配置，切换为纯本地模式');
+        return;
+      }
+      if (!raw.startsWith('https://script.google.com/')) {
+        SoundFX.playError();
+        SharedUI.showToast('⚠️ 请输入正确的 Google Apps Script 网址（以 https://script.google.com/ 开头）');
+        return;
+      }
 
-      document.getElementById('syncModalTitle').textContent = '📥 导入超市存档码';
-      document.getElementById('syncModalDesc').textContent = '在下方粘贴从另一台设备复制的存档码，点击确认恢复所有积分、定价与货品：';
-      textarea.value = '';
-      textarea.readOnly = false;
+      CloudSyncManager.setSheetUrl(raw);
+      refreshCloudUI();
+      SharedUI.showToast('⏳ 正在连接 Google Sheet 并同步数据...');
 
-      actionBtn.textContent = '✅ 确认恢复数据';
-      actionBtn.onclick = () => {
-        const ok = StorageManager.importAllData(textarea.value);
-        if (!ok) {
-          SoundFX.playError();
-          SharedUI.showToast('⚠️ 存档码格式不正确，请检查是否复制完整！');
-          return;
+      const ok = await CloudSyncManager.pullFromCloud({
+        silent: false,
+        onUpdated: () => {
+          renderWarehouseList();
+          refreshCloudUI();
         }
-        SoundFX.playSuccess();
-        ProductCatalog.initPrices();
-        renderWarehouseList();
-        closeSyncModal();
-        SharedUI.showToast('🎉 数据同步成功！所有星星、定价与货品已恢复！');
-      };
-
-      modal.classList.remove('hidden');
-      setTimeout(() => textarea.focus(), 60);
+      });
+      if (ok) refreshCloudUI();
     }
 
-    function closeSyncModal() {
+    async function pushLocalToCloud() {
       SoundFX.playBeep();
-      document.getElementById('syncModal').classList.add('hidden');
+      const raw = document.getElementById('sheetUrlInput').value.trim();
+      if (raw && raw.startsWith('https://script.google.com/')) {
+        CloudSyncManager.setSheetUrl(raw);
+      }
+      if (!CloudSyncManager.getSheetUrl()) {
+        SoundFX.playError();
+        SharedUI.showToast('⚠️ 请先粘贴 Google Apps Script 网址！');
+        return;
+      }
+      SharedUI.showToast('⏳ 正在上传本地货品与积分到 Google Sheet...');
+      const ok = await CloudSyncManager.pushToCloud({ silent: false });
+      if (ok) refreshCloudUI();
+    }
+
+    function copyShareGameLink() {
+      const sheetUrl = CloudSyncManager.getSheetUrl();
+      if (!sheetUrl) return;
+      const baseIndexUrl = window.location.href.replace(/warehouse\.html.*$/, 'index.html');
+      const shareUrl = `${baseIndexUrl}?sheetUrl=${encodeURIComponent(sheetUrl)}`;
+      navigator.clipboard?.writeText(shareUrl);
+      SoundFX.playSuccess();
+      SharedUI.showToast('🔗 专属云端游戏链接已复制！发给其他设备打开即可自动同步！');
     }
 
     function renderWarehouseList() {
@@ -327,7 +341,7 @@
       input.value = Math.max(0, Math.min(999, (parseInt(input.value, 10) || 0) + delta));
     }
 
-    function saveItemChanges(id) {
+    async function saveItemChanges(id) {
       const product = ProductCatalog.getById(id);
       const priceInput = document.getElementById(`price_${id}`);
       const stockInput = document.getElementById(`stock_${id}`);
@@ -353,6 +367,11 @@
       SpeechManager.speakByMode(`已保存${product.zh}`, `Saved ${product.en}`);
       SharedUI.showToast(`✅ 已保存「${product.zh}」：单价 $${priceNum.toFixed(2)}，库存 ${stockNum} 件`);
       renderWarehouseList();
+
+      if (CloudSyncManager.getSheetUrl()) {
+        await CloudSyncManager.pushToCloud({ silent: true });
+        refreshCloudUI();
+      }
     }
 
     function removeWarehouseItem(id) {
@@ -364,6 +383,7 @@
       ProductCatalog.deleteProduct(id);
       SharedUI.showToast(`🗑️ 已下架并删除「${product.zh} / ${product.en}」`);
       renderWarehouseList();
+      refreshCloudUI();
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -384,6 +404,7 @@
         SharedUI.renderHeader(staff);
       }
 
+      refreshCloudUI();
       renderWarehouseList();
 
       document.getElementById('addProductForm').addEventListener('submit', (e) => {
@@ -420,7 +441,7 @@
 
         SoundFX.playSuccess();
         SpeechManager.speakBilingual(created.zh, created.en);
-        SharedUI.showToast(`🎉 新货品「${created.zh} / ${created.en}」已上架，可在扫描台看到啦！`);
+        SharedUI.showToast(`🎉 新货品「${created.zh} / ${created.en}」已上架并同步！`);
 
         document.getElementById('newZhInput').value = '';
         document.getElementById('newEnInput').value = '';
@@ -428,6 +449,7 @@
         document.getElementById('newStockInput').value = '20';
 
         renderWarehouseList();
+        refreshCloudUI();
       });
     });
   </script>

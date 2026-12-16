@@ -1,7 +1,7 @@
 /**
  * ==========================================================================
  * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
- * 新增：跨设备存档导出/导入 (Sync Code) + 跨设备统一语音音色与音调匹配
+ * 支持：Google Sheet 云端双向自动同步 + 跨设备统一语音音色与音调匹配
  * ==========================================================================
  */
 
@@ -17,7 +17,9 @@ const StorageManager = {
     META: 'ps_checkout_meta',
     LAST_RECEIPT: 'ps_last_receipt',
     REWARDS: 'ps_rewards_data',
-    LANG: 'ps_interface_lang'
+    LANG: 'ps_interface_lang',
+    SHEET_URL: 'ps_google_sheet_url',
+    LAST_SYNC_TIME: 'ps_last_sync_time'
   },
 
   get(key, fallback) {
@@ -43,7 +45,6 @@ const StorageManager = {
     } catch (e) {}
   },
 
-  // 导出全站数据（定价、库存、新增/删除商品、积分）为可复制分享的 Base64 存档码
   exportAllData() {
     const payload = {
       v: 1,
@@ -57,7 +58,6 @@ const StorageManager = {
     return btoa(unescape(encodeURIComponent(jsonStr)));
   },
 
-  // 从存档码导入并覆盖当前设备数据
   importAllData(codeStr) {
     try {
       const clean = String(codeStr || '').trim();
@@ -76,6 +76,179 @@ const StorageManager = {
       }
       return true;
     } catch (e) {
+      return false;
+    }
+  }
+};
+
+/**
+ * Google Sheet 云端双向读写同步管理器 (CloudSyncManager)
+ */
+const CloudSyncManager = {
+  isSyncing: false,
+
+  // 检查网址参数是否携带 ?sheetUrl=...，若携带则自动保存并清除地址栏参数
+  captureUrlParam() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlParam = params.get('sheetUrl');
+      if (urlParam && urlParam.startsWith('https://script.google.com/')) {
+        this.setSheetUrl(urlParam.trim());
+        params.delete('sheetUrl');
+        const cleanSearch = params.toString();
+        const newUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '');
+        window.history.replaceState({}, '', newUrl);
+      }
+    } catch (e) {}
+  },
+
+  getSheetUrl() {
+    return StorageManager.get(StorageManager.KEYS.SHEET_URL, '');
+  },
+
+  setSheetUrl(url) {
+    const clean = String(url || '').trim();
+    if (!clean) {
+      StorageManager.remove(StorageManager.KEYS.SHEET_URL);
+    } else {
+      StorageManager.set(StorageManager.KEYS.SHEET_URL, clean);
+    }
+  },
+
+  // 从 Google Sheet 拉取最新商品、定价、库存与星星积分
+  async pullFromCloud({ silent = true, onUpdated = null } = {}) {
+    const url = this.getSheetUrl();
+    if (!url || !navigator.onLine || this.isSyncing) return false;
+
+    this.isSyncing = true;
+    try {
+      const sep = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${sep}action=pull&t=${Date.now()}`, {
+        method: 'GET',
+        redirect: 'follow'
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+
+      if (!data || !data.ok) throw new Error('Invalid cloud response');
+
+      // 如果表格是全新的（还没有商品行），自动把当前本地商品和积分推送到表格初始化
+      if (!data.hasData) {
+        this.isSyncing = false;
+        await this.pushToCloud({ silent: true });
+        return true;
+      }
+
+      // 将云端商品列表同步到本地缓存
+      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
+      const cloudIds = new Set();
+      const newPrices = {};
+      const newStock = {};
+      const newCustom = [];
+
+      data.products.forEach(p => {
+        if (!p.id) return;
+        cloudIds.add(p.id);
+        newPrices[p.id] = Math.max(10, Math.round(Number(p.priceCents) || 150));
+        newStock[p.id] = Math.max(0, Math.floor(Number(p.stock) || 0));
+
+        if (!baseIds.has(p.id)) {
+          newCustom.push({
+            id: p.id,
+            category: p.category || 'fruits',
+            zh: p.zh || '新商品',
+            en: p.en || 'New Item',
+            bg: p.bg || '#FFE4E6',
+            svg: ProductCatalog.generatePixelIcon(`${p.en}_${p.id}`)
+          });
+        }
+      });
+
+      // 记录在云端被下架删除的内置商品
+      const newDeleted = ProductCatalog.ITEMS
+        .filter(item => !cloudIds.has(item.id))
+        .map(item => item.id);
+
+      StorageManager.set(StorageManager.KEYS.PRICES, newPrices);
+      StorageManager.set(StorageManager.KEYS.STOCK, newStock);
+      StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, newCustom);
+      StorageManager.set(StorageManager.KEYS.DELETED_PRODUCTS, newDeleted);
+
+      if (data.rewards) {
+        const localRewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+        // 取本地与云端较大的积分值，防止离线或并发覆盖丢失
+        const mergedRewards = {
+          stars: Math.max(Number(data.rewards.stars) || 0, Number(localRewards.stars) || 0),
+          orders: Math.max(Number(data.rewards.orders) || 0, Number(localRewards.orders) || 0)
+        };
+        StorageManager.set(StorageManager.KEYS.REWARDS, mergedRewards);
+      }
+
+      StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
+      ProductCatalog.initPrices();
+
+      if (!silent) {
+        SharedUI.showToast('☁️ 已从 Google Sheet 同步最新商品与积分！');
+      }
+      if (typeof onUpdated === 'function') {
+        onUpdated();
+      }
+      return true;
+    } catch (err) {
+      console.warn('Cloud pull failed:', err);
+      if (!silent) {
+        SharedUI.showToast('⚠️ 云端拉取失败，当前使用本地缓存数据');
+      }
+      return false;
+    } finally {
+      this.isSyncing = false;
+    }
+  },
+
+  // 将当前本地的商品、价格、库存与积分推送写回 Google Sheet
+  async pushToCloud({ silent = true } = {}) {
+    const url = this.getSheetUrl();
+    if (!url || !navigator.onLine) return false;
+
+    try {
+      ProductCatalog.initPrices();
+      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
+      const productsPayload = ProductCatalog.allItems.map(item => ({
+        id: item.id,
+        category: item.category,
+        zh: item.zh,
+        en: item.en,
+        priceCents: ProductCatalog.getPriceCents(item.id),
+        stock: ProductCatalog.getStock(item.id),
+        bg: item.bg || '#FFE4E6',
+        isCustom: !baseIds.has(item.id)
+      }));
+
+      const rewardsPayload = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+
+      // 使用 text/plain 避免触发浏览器复杂的 CORS 预检请求，Apps Script 可完美接收 JSON 字符串
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'push',
+          products: productsPayload,
+          rewards: rewardsPayload
+        }),
+        redirect: 'follow'
+      });
+
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
+      if (!silent) {
+        SharedUI.showToast('☁️ 已同步保存到 Google Sheet！');
+      }
+      return true;
+    } catch (err) {
+      console.warn('Cloud push failed:', err);
+      if (!silent) {
+        SharedUI.showToast('⚠️ 云端保存失败，请检查网络连接或脚本权限');
+      }
       return false;
     }
   }
@@ -135,7 +308,7 @@ const SoundFX = {
  * 中英文双语语音播报与统一音色/音调匹配引擎 (Web Speech API)
  */
 const SpeechManager = {
-  lang: StorageManager.get(StorageManager.KEYS.LANG, 'zh'), // 'zh' | 'en'
+  lang: StorageManager.get(StorageManager.KEYS.LANG, 'zh'),
   currentTimer: null,
   voices: [],
 
@@ -148,7 +321,6 @@ const SpeechManager = {
     window.speechSynthesis.onvoiceschanged = load;
   },
 
-  // 跨设备优先匹配柔和清晰的甜美女声，尽量减少不同设备的音色差异
   pickBestVoice(langPrefix) {
     if (!this.voices.length && 'speechSynthesis' in window) {
       this.voices = window.speechSynthesis.getVoices() || [];
@@ -170,7 +342,6 @@ const SpeechManager = {
   createUtterance(text, langCode) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = langCode;
-    // 统一锁定清脆甜美的儿童语音音调与语速
     u.pitch = 1.12;
     u.rate = 0.96;
     u.volume = 1.0;
@@ -514,7 +685,6 @@ const ProductCatalog = {
 
     this.allItems.forEach(item => {
       if (typeof savedPrices[item.id] !== 'number') {
-        // 使用固定的官方初始单价，确保多设备首次打开价格也完全一致
         savedPrices[item.id] = typeof item.defaultCents === 'number' ? item.defaultCents : 150;
         pricesChanged = true;
       }
@@ -576,6 +746,7 @@ const ProductCatalog = {
     StorageManager.set(StorageManager.KEYS.STOCK, this.stockMap);
 
     this.syncCatalog();
+    CloudSyncManager.pushToCloud({ silent: true });
     return newProduct;
   },
 
@@ -596,6 +767,7 @@ const ProductCatalog = {
 
     CartEngine.removeItem(id);
     this.syncCatalog();
+    CloudSyncManager.pushToCloud({ silent: true });
   },
 
   getById(id) {
@@ -605,7 +777,7 @@ const ProductCatalog = {
 };
 
 /**
- * 购物车与整数分（Cents）金额计算引擎（含会员、塑料袋 10 cents 与折扣）
+ * 购物车与整数分（Cents）金额计算引擎
  */
 const CartEngine = {
   BAG_UNIT_CENTS: 10,
@@ -720,10 +892,11 @@ const CartEngine = {
 };
 
 /**
- * 多页面公共顶部栏与鉴权保护 (SharedUI)
+ * 多页面公共顶部栏、鉴权与自动云端拉取 (SharedUI)
  */
 const SharedUI = {
-  initPage(options = { requireAuth: true }) {
+  initPage(options = { requireAuth: true, autoPullCloud: true }) {
+    CloudSyncManager.captureUrlParam();
     ProductCatalog.initPrices();
     CartEngine.init();
     SpeechManager.initVoices();
@@ -737,6 +910,26 @@ const SharedUI = {
     if (options.requireAuth && staff) {
       this.renderHeader(staff);
     }
+
+    // 有网络且配置了 Google Sheet 网址时，后台静默拉取最新商品、定价与积分
+    if (options.autoPullCloud !== false && CloudSyncManager.getSheetUrl()) {
+      CloudSyncManager.pullFromCloud({
+        silent: true,
+        onUpdated: () => {
+          if (staff) this.renderHeader(staff);
+          if (typeof window.renderProducts === 'function') window.renderProducts();
+          if (typeof window.renderWarehouseList === 'function') window.renderWarehouseList();
+          const starsEl = document.getElementById('loginTotalStars');
+          const ordersEl = document.getElementById('loginTotalOrders');
+          if (starsEl && ordersEl) {
+            const r = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+            starsEl.textContent = r.stars;
+            ordersEl.textContent = r.orders;
+          }
+        }
+      });
+    }
+
     return staff;
   },
 
@@ -746,6 +939,7 @@ const SharedUI = {
 
     const rewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
     const avatarObj = ProductCatalog.AVATARS.find(a => a.id === staff.avatarId) || ProductCatalog.AVATARS[0];
+    const hasCloud = Boolean(CloudSyncManager.getSheetUrl());
 
     headerEl.innerHTML = `
       <div class="max-w-7xl mx-auto pixel-box-sm bg-white/95 backdrop-blur px-3 py-2 sm:px-5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -757,6 +951,7 @@ const SharedUI = {
             <div class="flex items-center gap-1.5">
               <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-[#EFE6FF] text-[#7C4DFF] border border-[#3B2848]">Cashier / 收银员</span>
               <span class="font-extrabold text-sm sm:text-base text-[#3B2848]">${staff.name}</span>
+              ${hasCloud ? '<span title="已连接 Google Sheet 云端同步" class="text-xs">☁️</span>' : ''}
             </div>
             <div class="flex items-center gap-3 text-xs font-bold mt-0.5 text-[#6B4C7A]">
               <span class="flex items-center gap-1 text-[#CA8A04]">⭐ <span>${rewards.stars}</span> 颗星</span>

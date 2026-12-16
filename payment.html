@@ -110,7 +110,7 @@
                   placeholder="0.00"
                 />
               </div>
-              <!-- 快捷现金面额按钮（带语音音效：1元、5元、10元、20元） -->
+              <!-- 快捷现金面额按钮 -->
               <div class="flex flex-wrap gap-1.5 mt-2.5">
                 <button type="button" onclick="addQuickCash(1)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$1 (1元)</button>
                 <button type="button" onclick="addQuickCash(5)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$5 (5元)</button>
@@ -329,7 +329,7 @@
       });
     }
 
-    function finalizeOrder({ method, isCash, paidCents, changeCents }) {
+    async function finalizeOrder({ method, isCash, paidCents, changeCents }) {
       const summary = CartEngine.getSummary();
       const earnedStars = isCash ? 2 : 1;
 
@@ -356,6 +356,12 @@
       });
 
       CartEngine.resetForNextCustomer();
+
+      // 自动把最新的星星积分回写到 Google Sheet
+      if (CloudSyncManager.getSheetUrl()) {
+        await CloudSyncManager.pushToCloud({ silent: true });
+      }
+
       window.location.href = 'success.html';
     }
 
@@ -376,7 +382,6 @@
       document.getElementById('payTotal').textContent = CartEngine.formatCents(summary.finalCents);
       document.getElementById('cashDueDisplay').textContent = CartEngine.formatCents(summary.finalCents);
 
-      // 进入付款页面播报总金额、折扣与应付金额
       setTimeout(() => announceBillSpeech(), 300);
     });
   </script>
