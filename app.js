@@ -1,7 +1,7 @@
 /**
  * ==========================================================================
  * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
- * 支持：Google Sheet 云端双向自动同步 + 跨设备统一语音音色与音调匹配
+ * 支持：Google Sheet 云端双向自动同步（含抗跨域双通道写入）+ 统一语音引擎
  * ==========================================================================
  */
 
@@ -43,41 +43,6 @@ const StorageManager = {
     try {
       localStorage.removeItem(key);
     } catch (e) {}
-  },
-
-  exportAllData() {
-    const payload = {
-      v: 1,
-      prices: this.get(this.KEYS.PRICES, {}),
-      stock: this.get(this.KEYS.STOCK, {}),
-      custom: this.get(this.KEYS.CUSTOM_PRODUCTS, []),
-      deleted: this.get(this.KEYS.DELETED_PRODUCTS, []),
-      rewards: this.get(this.KEYS.REWARDS, { stars: 0, orders: 0 })
-    };
-    const jsonStr = JSON.stringify(payload);
-    return btoa(unescape(encodeURIComponent(jsonStr)));
-  },
-
-  importAllData(codeStr) {
-    try {
-      const clean = String(codeStr || '').trim();
-      if (!clean) return false;
-      const jsonStr = decodeURIComponent(escape(atob(clean)));
-      const payload = JSON.parse(jsonStr);
-      if (!payload || typeof payload !== 'object' || !payload.prices) {
-        return false;
-      }
-      this.set(this.KEYS.PRICES, payload.prices || {});
-      this.set(this.KEYS.STOCK, payload.stock || {});
-      this.set(this.KEYS.CUSTOM_PRODUCTS, payload.custom || []);
-      this.set(this.KEYS.DELETED_PRODUCTS, payload.deleted || []);
-      if (payload.rewards) {
-        this.set(this.KEYS.REWARDS, payload.rewards);
-      }
-      return true;
-    } catch (e) {
-      return false;
-    }
   }
 };
 
@@ -87,7 +52,6 @@ const StorageManager = {
 const CloudSyncManager = {
   isSyncing: false,
 
-  // 检查网址参数是否携带 ?sheetUrl=...，若携带则自动保存并清除地址栏参数
   captureUrlParam() {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -118,7 +82,11 @@ const CloudSyncManager = {
   // 从 Google Sheet 拉取最新商品、定价、库存与星星积分
   async pullFromCloud({ silent = true, onUpdated = null } = {}) {
     const url = this.getSheetUrl();
-    if (!url || !navigator.onLine || this.isSyncing) return false;
+    if (!url) {
+      if (!silent) SharedUI.showToast('⚠️ 请先粘贴并保存 Google Apps Script 网址！');
+      return false;
+    }
+    if (this.isSyncing) return false;
 
     this.isSyncing = true;
     try {
@@ -128,18 +96,24 @@ const CloudSyncManager = {
         redirect: 'follow'
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
 
-      if (!data || !data.ok) throw new Error('Invalid cloud response');
-
-      // 如果表格是全新的（还没有商品行），自动把当前本地商品和积分推送到表格初始化
-      if (!data.hasData) {
-        this.isSyncing = false;
-        await this.pushToCloud({ silent: true });
-        return true;
+      const text = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch (parseErr) {
+        throw new Error('返回内容不是 JSON，请检查 Apps Script 权限是否选了「任何人 Anyone」');
       }
 
-      // 将云端商品列表同步到本地缓存
+      if (!data || !data.ok) throw new Error('云端返回状态异常');
+
+      // 如果表格还是空的，自动把当前本地商品和积分上传初始化
+      if (!data.hasData) {
+        this.isSyncing = false;
+        const pushed = await this.pushToCloud({ silent });
+        return pushed;
+      }
+
       const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
       const cloudIds = new Set();
       const newPrices = {};
@@ -164,7 +138,6 @@ const CloudSyncManager = {
         }
       });
 
-      // 记录在云端被下架删除的内置商品
       const newDeleted = ProductCatalog.ITEMS
         .filter(item => !cloudIds.has(item.id))
         .map(item => item.id);
@@ -176,7 +149,6 @@ const CloudSyncManager = {
 
       if (data.rewards) {
         const localRewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
-        // 取本地与云端较大的积分值，防止离线或并发覆盖丢失
         const mergedRewards = {
           stars: Math.max(Number(data.rewards.stars) || 0, Number(localRewards.stars) || 0),
           orders: Math.max(Number(data.rewards.orders) || 0, Number(localRewards.orders) || 0)
@@ -188,7 +160,7 @@ const CloudSyncManager = {
       ProductCatalog.initPrices();
 
       if (!silent) {
-        SharedUI.showToast('☁️ 已从 Google Sheet 同步最新商品与积分！');
+        SharedUI.showToast(`☁️ 拉取成功！共同步 ${data.products.length} 件商品`);
       }
       if (typeof onUpdated === 'function') {
         onUpdated();
@@ -197,7 +169,7 @@ const CloudSyncManager = {
     } catch (err) {
       console.warn('Cloud pull failed:', err);
       if (!silent) {
-        SharedUI.showToast('⚠️ 云端拉取失败，当前使用本地缓存数据');
+        SharedUI.showToast(`⚠️ 拉取失败：${err.message || '请确认脚本已发布且权限为任何人(Anyone)'}`);
       }
       return false;
     } finally {
@@ -205,10 +177,13 @@ const CloudSyncManager = {
     }
   },
 
-  // 将当前本地的商品、价格、库存与积分推送写回 Google Sheet
+  // 将本地商品、价格、库存与积分推送写回 Google Sheet（使用 no-cors 防止 302 重定向阻断）
   async pushToCloud({ silent = true } = {}) {
     const url = this.getSheetUrl();
-    if (!url || !navigator.onLine) return false;
+    if (!url) {
+      if (!silent) SharedUI.showToast('⚠️ 请先粘贴 Google Apps Script 网址！');
+      return false;
+    }
 
     try {
       ProductCatalog.initPrices();
@@ -225,29 +200,29 @@ const CloudSyncManager = {
       }));
 
       const rewardsPayload = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
-
-      // 使用 text/plain 避免触发浏览器复杂的 CORS 预检请求，Apps Script 可完美接收 JSON 字符串
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'push',
-          products: productsPayload,
-          rewards: rewardsPayload
-        }),
-        redirect: 'follow'
+      const bodyStr = JSON.stringify({
+        action: 'push',
+        products: productsPayload,
+        rewards: rewardsPayload
       });
 
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      // 使用 mode: 'no-cors' + text/plain，可绕过 Google Apps Script 302 重定向时的跨域拦截并成功执行 doPost
+      await fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: bodyStr
+      });
+
       StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
       if (!silent) {
-        SharedUI.showToast('☁️ 已同步保存到 Google Sheet！');
+        SharedUI.showToast(`✅ 已发送 ${productsPayload.length} 件商品与积分到 Google Sheet！请刷新表格查看`);
       }
       return true;
     } catch (err) {
       console.warn('Cloud push failed:', err);
       if (!silent) {
-        SharedUI.showToast('⚠️ 云端保存失败，请检查网络连接或脚本权限');
+        SharedUI.showToast(`⚠️ 上传失败：${err.message || '网络请求异常'}`);
       }
       return false;
     }
@@ -568,7 +543,6 @@ const ProductCatalog = {
   ],
 
   ITEMS: [
-    // A. 水果 Fruits (12种)
     { id: 'grapes', category: 'fruits', zh: '葡萄', en: 'Grapes', bg: '#F3E8FF', defaultCents: 250,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#65A30D"/><rect x="5" y="3" width="6" height="1" fill="#84CC16"/><rect x="4" y="5" width="3" height="3" fill="#9333EA"/><rect x="9" y="5" width="3" height="3" fill="#9333EA"/><rect x="6" y="6" width="4" height="3" fill="#A855F7"/><rect x="5" y="8" width="3" height="3" fill="#7E22CE"/><rect x="8" y="8" width="3" height="3" fill="#9333EA"/><rect x="6" y="11" width="4" height="3" fill="#7E22CE"/></svg>` },
     { id: 'banana', category: 'fruits', zh: '香蕉', en: 'Banana', bg: '#FEF9C3', defaultCents: 120,
@@ -594,7 +568,6 @@ const ProductCatalog = {
     { id: 'asian_pear', category: 'fruits', zh: '雪梨', en: 'Pear', bg: '#FEF9C3', defaultCents: 140,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#78350F"/><rect x="5" y="4" width="6" height="8" fill="#FDE047"/><rect x="4" y="6" width="8" height="5" fill="#FEF08A"/><rect x="6" y="12" width="4" height="1" fill="#EAB308"/><rect x="6" y="6" width="1" height="1" fill="#CA8A04"/><rect x="9" y="8" width="1" height="1" fill="#CA8A04"/></svg>` },
 
-    // B. 蔬菜 Vegetables (4种)
     { id: 'cabbage', category: 'vegetables', zh: '包菜', en: 'Cabbage', bg: '#DCFCE7', defaultCents: 130,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="4" y="3" width="8" height="10" fill="#4ADE80"/><rect x="3" y="5" width="10" height="6" fill="#22C55E"/><rect x="5" y="5" width="6" height="6" fill="#BBF7D0"/><rect x="6" y="6" width="4" height="4" fill="#86EFAC"/></svg>` },
     { id: 'peanuts', category: 'vegetables', zh: '花生', en: 'Peanuts', bg: '#FEF3C7', defaultCents: 190,
@@ -604,7 +577,6 @@ const ProductCatalog = {
     { id: 'eggs', category: 'vegetables', zh: '鸡蛋', en: 'Eggs', bg: '#FFF7ED', defaultCents: 220,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="5" width="5" height="7" fill="#FDE68A"/><rect x="4" y="4" width="3" height="9" fill="#FEF3C7"/><rect x="8" y="6" width="5" height="7" fill="#FDBA74"/><rect x="9" y="5" width="3" height="9" fill="#FED7AA"/></svg>` },
 
-    // C. 生鲜 Fresh Food (4种)
     { id: 'roast_chicken', category: 'fresh', zh: '烧鸡', en: 'Roast Chicken', bg: '#FFEDD5', defaultCents: 450,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="6" width="9" height="6" fill="#D97706"/><rect x="4" y="4" width="7" height="2" fill="#F59E0B"/><rect x="11" y="9" width="3" height="2" fill="#FEF3C7"/><rect x="13" y="8" width="1" height="4" fill="#FFFFFF"/><rect x="5" y="7" width="4" height="2" fill="#FBBF24"/></svg>` },
     { id: 'fish', category: 'fresh', zh: '鱼', en: 'Fish', bg: '#E0F2FE', defaultCents: 310,
@@ -614,7 +586,6 @@ const ProductCatalog = {
     { id: 'crab', category: 'fresh', zh: '螃蟹', en: 'Crab', bg: '#FFEDD5', defaultCents: 420,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="3" width="3" height="3" fill="#F97316"/><rect x="11" y="3" width="3" height="3" fill="#F97316"/><rect x="4" y="6" width="8" height="5" fill="#EA580C"/><rect x="2" y="8" width="2" height="4" fill="#FB923C"/><rect x="12" y="8" width="2" height="4" fill="#FB923C"/><rect x="6" y="7" width="1" height="1" fill="#3B2848"/><rect x="9" y="7" width="1" height="1" fill="#3B2848"/></svg>` },
 
-    // D. 餐具 Kitchenware (6种)
     { id: 'cutting_board', category: 'kitchenware', zh: '菜板', en: 'Cutting Board', bg: '#FEF3C7', defaultCents: 240,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="2" width="4" height="2" fill="#D97706"/><rect x="4" y="4" width="8" height="10" fill="#F59E0B"/><rect x="5" y="5" width="6" height="8" fill="#FBBF24"/><rect x="7" y="3" width="2" height="1" fill="#FFFDF9"/></svg>` },
     { id: 'fork', category: 'kitchenware', zh: '叉子', en: 'Fork', bg: '#F1F5F9', defaultCents: 80,
@@ -911,7 +882,6 @@ const SharedUI = {
       this.renderHeader(staff);
     }
 
-    // 有网络且配置了 Google Sheet 网址时，后台静默拉取最新商品、定价与积分
     if (options.autoPullCloud !== false && CloudSyncManager.getSheetUrl()) {
       CloudSyncManager.pullFromCloud({
         silent: true,
@@ -998,6 +968,6 @@ const SharedUI = {
       toast.style.opacity = '0';
       toast.style.transition = 'opacity 0.25s ease';
       setTimeout(() => toast.remove(), 260);
-    }, 2400);
+    }, 3200);
   }
 };
