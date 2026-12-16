@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>XIANG YI'S SUPERMART - 收银付款 | Payment</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="pb-12">
+
+  <header id="sharedHeader" class="sticky top-0 z-40 px-3 pt-3 pb-2"></header>
+
+  <main class="max-w-4xl mx-auto px-3 sm:px-4 pt-2">
+    <div class="pixel-box bg-[#FFFDF9] p-4 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b-3 border-dashed border-[#3B2848]/20">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
+            <span>💰</span>
+            <span>收银台付款 / Payment Checkout</span>
+          </h2>
+          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A]">
+            收银员 / Cashier: <span id="payStaffName" class="text-[#7C4DFF]">小店长</span>
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="announceBillSpeech()" class="pixel-btn btn-yellow px-3 py-2 text-xs sm:text-sm">
+            🔊 重播账单语音
+          </button>
+          <a href="cart.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-white px-3.5 py-2 text-xs sm:text-sm">
+            ⬅️ 返回上一步
+          </a>
+        </div>
+      </div>
+
+      <!-- 金额摘要卡片 -->
+      <div class="grid grid-cols-3 gap-2.5 sm:gap-4 my-5">
+        <div class="pixel-box-sm bg-[#EFE6FF]/70 p-3 text-center">
+          <div class="text-[11px] sm:text-xs font-bold text-gray-600">总金额(含袋) / Subtotal</div>
+          <div id="paySubtotal" class="text-base sm:text-xl font-black text-[#3B2848] mt-1">$0.00</div>
+        </div>
+        <div class="pixel-box-sm bg-[#DCFCE7]/70 p-3 text-center">
+          <div class="text-[11px] sm:text-xs font-bold text-gray-600">折扣优惠 / Discount</div>
+          <div id="payDiscount" class="text-base sm:text-xl font-black text-[#16A34A] mt-1">-$0.00</div>
+        </div>
+        <div class="pixel-box-sm bg-[#FFD6E5] p-3 text-center">
+          <div class="text-[11px] sm:text-xs font-bold text-[#D95B8A]">最终应付 / Final Total</div>
+          <div id="payTotal" class="text-lg sm:text-2xl font-black text-[#D95B8A] mt-1">$0.00</div>
+        </div>
+      </div>
+
+      <!-- 付款方式选择 -->
+      <div class="mb-5">
+        <div class="text-sm font-extrabold text-[#3B2848] mb-2.5">
+          请选择顾客的付款方式 / Choose Payment Method:
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:gap-4">
+          <button id="btnMethodCard" onclick="selectMethod('card')" class="pixel-btn btn-sky py-4 px-3 flex-col sm:flex-row text-base sm:text-lg">
+            <span class="text-2xl">💳</span>
+            <span>Credit Card / 信用卡</span>
+          </button>
+          <button id="btnMethodCash" onclick="selectMethod('cash')" class="pixel-btn btn-yellow py-4 px-3 flex-col sm:flex-row text-base sm:text-lg">
+            <span class="text-2xl">💵</span>
+            <span>Cash / 现金付款</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- A. 信用卡支付模拟面板 -->
+      <div id="cardPaymentPanel" class="hidden pixel-box-sm bg-[#E0F2FE]/60 p-6 text-center my-4">
+        <div class="max-w-xs mx-auto">
+          <div class="text-5xl animate-swipe inline-block my-2">💳</div>
+          <div class="w-48 h-3 bg-[#3B2848] rounded-full mx-auto mb-4"></div>
+          <h3 id="cardStatusTitle" class="text-xl font-black text-[#0284C7]">Processing Payment...</h3>
+          <p id="cardStatusSub" class="text-sm font-bold text-gray-600 mt-1">正在处理信用卡付款，请稍候...</p>
+          <div class="w-full h-5 bg-white border-3 border-[#3B2848] rounded-full overflow-hidden mt-4 p-0.5">
+            <div id="cardProgressBar" class="h-full bg-[#4ADE80] rounded-full transition-all duration-300" style="width: 10%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- B. 现金付款计算面板 -->
+      <div id="cashPaymentPanel" class="hidden pixel-box-sm bg-[#FEF9C3]/50 p-4 sm:p-6 my-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+          <div class="space-y-3.5">
+            <!-- 1. Amount Due -->
+            <div class="pixel-box-sm bg-white p-3.5 flex justify-between items-center">
+              <div class="text-xs font-extrabold text-gray-500">1. Amount Due / 应付金额</div>
+              <div id="cashDueDisplay" class="text-2xl font-black text-[#3B2848]">$0.00</div>
+            </div>
+
+            <!-- 2. Amount Paid -->
+            <div class="pixel-box-sm bg-white p-3.5">
+              <label for="cashPaidInput" class="block text-xs font-extrabold text-[#0284C7] mb-1.5">
+                2. Amount Paid / 实付金额 (点击面额或输入现金 $)
+              </label>
+              <div class="relative">
+                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-black text-[#3B2848]">$</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  id="cashPaidInput"
+                  oninput="calculateChange()"
+                  class="pixel-input w-full pl-9 pr-4 py-2.5 text-2xl font-black"
+                  placeholder="0.00"
+                />
+              </div>
+              <!-- 快捷现金面额按钮 -->
+              <div class="flex flex-wrap gap-1.5 mt-2.5">
+                <button type="button" onclick="addQuickCash(1)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$1 (1元)</button>
+                <button type="button" onclick="addQuickCash(5)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$5 (5元)</button>
+                <button type="button" onclick="addQuickCash(10)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$10 (10元)</button>
+                <button type="button" onclick="addQuickCash(20)" class="pixel-btn btn-white px-2.5 py-1.5 text-xs font-black">+$20 (20元)</button>
+                <button type="button" onclick="setExactCash()" class="pixel-btn btn-mint px-2.5 py-1.5 text-xs font-black">刚好 / Exact</button>
+              </div>
+            </div>
+
+            <!-- 3. Change -->
+            <div id="cashChangeBox" class="pixel-box-sm bg-[#DCFCE7] p-3.5 flex justify-between items-center">
+              <div>
+                <div class="text-xs font-extrabold text-[#16A34A]">3. Change / 应找金额</div>
+                <div id="cashStatusMsg" class="text-xs font-bold text-[#16A34A] mt-0.5">请输入实付金额</div>
+              </div>
+              <div id="cashChangeDisplay" class="text-2xl sm:text-3xl font-black text-[#16A34A]">$0.00</div>
+            </div>
+
+            <button id="btnConfirmCash" onclick="confirmCashPayment()" disabled class="pixel-btn btn-pink w-full py-3.5 text-base sm:text-lg">
+              ✅ Confirm Payment / 确认付款
+            </button>
+          </div>
+
+          <!-- 数字键盘 -->
+          <div class="pixel-box-sm bg-white p-3.5">
+            <div class="text-xs font-extrabold text-center text-gray-500 mb-2.5">
+              🔢 收银数字键盘 / Keypad
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" onclick="pressKey('7')" class="pixel-btn btn-white py-3 text-xl">7</button>
+              <button type="button" onclick="pressKey('8')" class="pixel-btn btn-white py-3 text-xl">8</button>
+              <button type="button" onclick="pressKey('9')" class="pixel-btn btn-white py-3 text-xl">9</button>
+              <button type="button" onclick="pressKey('4')" class="pixel-btn btn-white py-3 text-xl">4</button>
+              <button type="button" onclick="pressKey('5')" class="pixel-btn btn-white py-3 text-xl">5</button>
+              <button type="button" onclick="pressKey('6')" class="pixel-btn btn-white py-3 text-xl">6</button>
+              <button type="button" onclick="pressKey('1')" class="pixel-btn btn-white py-3 text-xl">1</button>
+              <button type="button" onclick="pressKey('2')" class="pixel-btn btn-white py-3 text-xl">2</button>
+              <button type="button" onclick="pressKey('3')" class="pixel-btn btn-white py-3 text-xl">3</button>
+              <button type="button" onclick="pressKey('.')" class="pixel-btn btn-yellow py-3 text-xl">.</button>
+              <button type="button" onclick="pressKey('0')" class="pixel-btn btn-white py-3 text-xl">0</button>
+              <button type="button" onclick="pressKey('C')" class="pixel-btn btn-pink py-3 text-base">清除 C</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    let currentStaff = null;
+    let dueCents = 0;
+    let cardTimer = null;
+
+    function formatSpokenMoneyZh(cents) {
+      const val = (cents / 100).toFixed(2);
+      return val.endsWith('.00') ? `${parseInt(val, 10)}元` : `${val}元`;
+    }
+
+    function formatSpokenMoneyEn(cents) {
+      const val = (cents / 100).toFixed(2);
+      return val.endsWith('.00') ? `${parseInt(val, 10)} dollars` : `${val} dollars`;
+    }
+
+    function announceBillSpeech() {
+      const summary = CartEngine.getSummary();
+      const zh = `本次购物总金额${formatSpokenMoneyZh(summary.subtotalCents)}，折扣优惠${formatSpokenMoneyZh(summary.discountCents)}，应付${formatSpokenMoneyZh(summary.finalCents)}。请问您要使用信用卡还是现金付款？`;
+      const en = `Your total amount is ${formatSpokenMoneyEn(summary.subtotalCents)}, discount is ${formatSpokenMoneyEn(summary.discountCents)}, final amount due is ${formatSpokenMoneyEn(summary.finalCents)}. Would you like to pay by credit card or cash?`;
+      SpeechManager.speakByMode(zh, en);
+    }
+
+    function clearTimers() {
+      if (cardTimer) {
+        clearInterval(cardTimer);
+        cardTimer = null;
+      }
+    }
+
+    function selectMethod(method) {
+      SoundFX.playBeep();
+      clearTimers();
+
+      const cardPanel = document.getElementById('cardPaymentPanel');
+      const cashPanel = document.getElementById('cashPaymentPanel');
+
+      if (method === 'card') {
+        cashPanel.classList.add('hidden');
+        cardPanel.classList.remove('hidden');
+        SpeechManager.speakByMode('信用卡付款，正在刷卡', 'Credit card payment, processing');
+        startCardSimulation();
+      } else {
+        cardPanel.classList.add('hidden');
+        cashPanel.classList.remove('hidden');
+        SpeechManager.speakByMode('现金付款，请输入收到的现金金额', 'Cash payment, please enter amount received');
+        document.getElementById('cashPaidInput').focus();
+      }
+    }
+
+    function startCardSimulation() {
+      const title = document.getElementById('cardStatusTitle');
+      const sub = document.getElementById('cardStatusSub');
+      const bar = document.getElementById('cardProgressBar');
+
+      title.textContent = 'Processing Payment...';
+      title.className = 'text-xl font-black text-[#0284C7]';
+      sub.textContent = '正在处理信用卡付款，请稍候...';
+      bar.style.width = '10%';
+
+      let progress = 10;
+      cardTimer = setInterval(() => {
+        progress += 18;
+        bar.style.width = `${Math.min(100, progress)}%`;
+
+        if (progress >= 100) {
+          clearTimers();
+          SoundFX.playSuccess();
+          title.textContent = 'Payment Successful!';
+          title.className = 'text-xl font-black text-[#16A34A]';
+          sub.textContent = '付款成功！正在打印小票...';
+
+          setTimeout(() => {
+            finalizeOrder({
+              method: 'Credit Card / 信用卡',
+              isCash: false,
+              paidCents: dueCents,
+              changeCents: 0
+            });
+          }, 800);
+        }
+      }, 280);
+    }
+
+    function pressKey(key) {
+      SoundFX.playBeep();
+      const input = document.getElementById('cashPaidInput');
+      let str = input.value.toString();
+
+      if (key === 'C') {
+        input.value = '';
+        SpeechManager.speakByMode('清除', 'Clear');
+      } else if (key === '.') {
+        if (!str.includes('.')) {
+          input.value = str === '' ? '0.' : str + '.';
+        }
+      } else {
+        if (str.includes('.') && str.split('.')[1].length >= 2) return;
+        if (str.length >= 7) return;
+        input.value = str + key;
+        SpeechManager.speakByMode(key, key);
+      }
+      calculateChange();
+    }
+
+    function addQuickCash(dollars) {
+      SoundFX.playAdd();
+      SpeechManager.speakByMode(`${dollars}元`, `${dollars} dollars`);
+      const input = document.getElementById('cashPaidInput');
+      const current = parseFloat(input.value) || 0;
+      input.value = (current + dollars).toFixed(2);
+      calculateChange();
+    }
+
+    function setExactCash() {
+      SoundFX.playAdd();
+      SpeechManager.speakByMode(`刚好${formatSpokenMoneyZh(dueCents)}`, `Exact ${formatSpokenMoneyEn(dueCents)}`);
+      const input = document.getElementById('cashPaidInput');
+      input.value = (dueCents / 100).toFixed(2);
+      calculateChange();
+    }
+
+    function calculateChange() {
+      const input = document.getElementById('cashPaidInput');
+      const rawVal = parseFloat(input.value);
+      const paidCents = isNaN(rawVal) ? 0 : Math.round(rawVal * 100);
+      const changeCents = paidCents - dueCents;
+
+      const changeBox = document.getElementById('cashChangeBox');
+      const changeDisplay = document.getElementById('cashChangeDisplay');
+      const statusMsg = document.getElementById('cashStatusMsg');
+      const confirmBtn = document.getElementById('btnConfirmCash');
+
+      if (input.value === '' || paidCents < dueCents) {
+        changeBox.className = 'pixel-box-sm bg-[#FFE4E6] p-3.5 flex justify-between items-center';
+        changeDisplay.className = 'text-xl sm:text-2xl font-black text-[#E11D48]';
+        changeDisplay.textContent = input.value === '' ? '$0.00' : `-${CartEngine.formatCents(Math.abs(changeCents))}`;
+        statusMsg.className = 'text-xs font-extrabold text-[#E11D48] mt-0.5';
+        statusMsg.textContent = 'Insufficient Payment / 金额不足';
+        confirmBtn.disabled = true;
+      } else {
+        changeBox.className = 'pixel-box-sm bg-[#DCFCE7] p-3.5 flex justify-between items-center';
+        changeDisplay.className = 'text-2xl sm:text-3xl font-black text-[#16A34A]';
+        changeDisplay.textContent = CartEngine.formatCents(changeCents);
+        statusMsg.className = 'text-xs font-extrabold text-[#16A34A] mt-0.5';
+        statusMsg.textContent = changeCents === 0 ? '刚好付清 / Exact Amount!' : '金额充足，可以找零！';
+        confirmBtn.disabled = false;
+      }
+    }
+
+    function confirmCashPayment() {
+      const rawVal = parseFloat(document.getElementById('cashPaidInput').value);
+      const paidCents = isNaN(rawVal) ? 0 : Math.round(rawVal * 100);
+
+      if (paidCents < dueCents) {
+        SoundFX.playError();
+        SharedUI.showToast('⚠️ Insufficient Payment / 实付金额不足！');
+        SpeechManager.speakByMode('金额不足，请继续付款', 'Insufficient payment');
+        return;
+      }
+
+      SoundFX.playSuccess();
+      finalizeOrder({
+        method: 'Cash / 现金付款',
+        isCash: true,
+        paidCents,
+        changeCents: paidCents - dueCents
+      });
+    }
+
+    async function finalizeOrder({ method, isCash, paidCents, changeCents }) {
+      const summary = CartEngine.getSummary();
+      const earnedStars = isCash ? 2 : 1;
+
+      const rewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+      rewards.stars += earnedStars;
+      rewards.orders += 1;
+      StorageManager.set(StorageManager.KEYS.REWARDS, rewards);
+
+      StorageManager.set(StorageManager.KEYS.LAST_RECEIPT, {
+        staffName: currentStaff.name,
+        totalCount: summary.totalCount,
+        bagCount: summary.bagCount,
+        bagCents: summary.bagCents,
+        memberPhone: CartEngine.meta.isMember && CartEngine.meta.memberPhone ? CartEngine.meta.memberPhone : '非会员 / Guest',
+        method,
+        isCash,
+        earnedStars,
+        subtotalCents: summary.subtotalCents,
+        discountRate: summary.discountRate,
+        discountCents: summary.discountCents,
+        finalCents: summary.finalCents,
+        paidCents,
+        changeCents
+      });
+
+      CartEngine.resetForNextCustomer();
+
+      // 自动把最新的星星积分回写到 Google Sheet
+      if (CloudSyncManager.getSheetUrl()) {
+        await CloudSyncManager.pushToCloud({ silent: true });
+      }
+
+      window.location.href = 'success.html';
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      currentStaff = SharedUI.initPage({ requireAuth: true });
+      if (!currentStaff) return;
+
+      const summary = CartEngine.getSummary();
+      if (summary.totalCount === 0) {
+        window.location.href = 'scan.html';
+        return;
+      }
+
+      dueCents = summary.finalCents;
+      document.getElementById('payStaffName').textContent = currentStaff.name;
+      document.getElementById('paySubtotal').textContent = CartEngine.formatCents(summary.subtotalCents);
+      document.getElementById('payDiscount').textContent = `-${CartEngine.formatCents(summary.discountCents)}`;
+      document.getElementById('payTotal').textContent = CartEngine.formatCents(summary.finalCents);
+      document.getElementById('cashDueDisplay').textContent = CartEngine.formatCents(summary.finalCents);
+
+      setTimeout(() => announceBillSpeech(), 300);
+    });
+  </script>
+</body>
+</html>
