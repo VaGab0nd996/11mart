@@ -1,7 +1,7 @@
 /**
  * ==========================================================================
  * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
- * 支持：Google Sheet 云端双向自动同步（含抗跨域双通道写入）+ 统一语音引擎
+ * 支持：Google Sheet 云端双向自动同步 + iOS Safari 兼容性增强版双语语音引擎
  * ==========================================================================
  */
 
@@ -79,7 +79,6 @@ const CloudSyncManager = {
     }
   },
 
-  // 从 Google Sheet 拉取最新商品、定价、库存与星星积分
   async pullFromCloud({ silent = true, onUpdated = null } = {}) {
     const url = this.getSheetUrl();
     if (!url) {
@@ -107,7 +106,6 @@ const CloudSyncManager = {
 
       if (!data || !data.ok) throw new Error('云端返回状态异常');
 
-      // 如果表格还是空的，自动把当前本地商品和积分上传初始化
       if (!data.hasData) {
         this.isSyncing = false;
         const pushed = await this.pushToCloud({ silent });
@@ -177,7 +175,6 @@ const CloudSyncManager = {
     }
   },
 
-  // 将本地商品、价格、库存与积分推送写回 Google Sheet（使用 no-cors 防止 302 重定向阻断）
   async pushToCloud({ silent = true } = {}) {
     const url = this.getSheetUrl();
     if (!url) {
@@ -206,7 +203,6 @@ const CloudSyncManager = {
         rewards: rewardsPayload
       });
 
-      // 使用 mode: 'no-cors' + text/plain，可绕过 Google Apps Script 302 重定向时的跨域拦截并成功执行 doPost
       await fetch(url, {
         method: 'POST',
         mode: 'no-cors',
@@ -246,14 +242,14 @@ const SoundFX = {
   playBeep() {
     try {
       this.init();
-      if (Tone.context.state !== 'running') Tone.start();
+      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
       this.synth.triggerAttackRelease('C6', '16n');
     } catch (e) {}
   },
   playAdd() {
     try {
       this.init();
-      if (Tone.context.state !== 'running') Tone.start();
+      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
       const now = Tone.now();
       this.synth.triggerAttackRelease('E5', '16n', now);
       this.synth.triggerAttackRelease('G5', '16n', now + 0.07);
@@ -262,7 +258,7 @@ const SoundFX = {
   playSuccess() {
     try {
       this.init();
-      if (Tone.context.state !== 'running') Tone.start();
+      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
       const now = Tone.now();
       this.synth.triggerAttackRelease('C5', '16n', now);
       this.synth.triggerAttackRelease('E5', '16n', now + 0.08);
@@ -273,68 +269,127 @@ const SoundFX = {
   playError() {
     try {
       this.init();
-      if (Tone.context.state !== 'running') Tone.start();
+      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
       this.synth.triggerAttackRelease('A3', '8n');
     } catch (e) {}
   }
 };
 
 /**
- * 中英文双语语音播报与统一音色/音调匹配引擎 (Web Speech API)
+ * 中英文双语语音播报引擎 (iOS Safari 兼容性增强版)
  */
 const SpeechManager = {
   lang: StorageManager.get(StorageManager.KEYS.LANG, 'zh'),
   currentTimer: null,
+  fallbackTimer: null,
   voices: [],
+  pendingUtteranceQueue: [],
+  gestureUnlocked: false,
+  gestureBound: false,
+
+  // 针对 iOS Safari 语音引擎的读音修正规则（仅作用于朗读文本，不影响界面显示）
+  PRONUNCIATION_RULES_ZH: [
+    { pattern: /yiyi/gi, replacement: '依依' },
+    { pattern: /店长/g, replacement: '店掌' }
+  ],
+  PRONUNCIATION_RULES_EN: [
+    { pattern: /\byiyi\b/gi, replacement: 'ee ee' }
+  ],
+
+  normalizeText(text, langCode) {
+    let clean = String(text || '').trim();
+    if (!clean) return '';
+    const isZh = String(langCode || '').toLowerCase().startsWith('zh');
+    const rules = isZh ? this.PRONUNCIATION_RULES_ZH : this.PRONUNCIATION_RULES_EN;
+    for (const rule of rules) {
+      clean = clean.replace(rule.pattern, rule.replacement);
+    }
+    return clean;
+  },
 
   initVoices() {
     if (!('speechSynthesis' in window)) return;
     const load = () => {
-      this.voices = window.speechSynthesis.getVoices() || [];
+      try {
+        this.voices = window.speechSynthesis.getVoices() || [];
+      } catch (e) {
+        this.voices = [];
+      }
     };
     load();
-    window.speechSynthesis.onvoiceschanged = load;
+    try {
+      window.speechSynthesis.onvoiceschanged = load;
+    } catch (e) {}
   },
 
-  const PRONUNCIATION_FIXES = [
-    { pattern: /\byiyi\b/gi, replacement: '依依' },
-  // 如 iOS 仍将“店长”读成 chang，可按实际真机测试微调此映射
-    { pattern: /小店长/g, replacement: '小店长' }
-  ];
+  bindGestureUnlock() {
+    if (this.gestureBound) return;
+    this.gestureBound = true;
 
-  function normalizeSpeechText(text, langCode) {
-    let out = String(text || '');
-    if (String(langCode).toLowerCase().startsWith('zh')) {
-      for (const rule of PRONUNCIATION_FIXES) {
-        out = out.replace(rule.pattern, rule.replacement);
+    const unlock = async () => {
+      this.gestureUnlocked = true;
+      try {
+        if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
+          await Tone.start();
+        }
+      } catch (e) {}
+
+      // 如果页面加载时有因 iOS 自动播放拦截而挂起的语音，在用户首次触屏时补播
+      if (this.pendingUtteranceQueue.length > 0 && 'speechSynthesis' in window) {
+        const queued = [...this.pendingUtteranceQueue];
+        this.pendingUtteranceQueue = [];
+        try {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+          if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+            queued.forEach(fn => fn());
+          }
+        } catch (e) {}
       }
-    }
-    return out;
-  }
+    };
 
-  
+    document.addEventListener('touchstart', unlock, { passive: true });
+    document.addEventListener('pointerdown', unlock, { passive: true });
+    document.addEventListener('click', unlock, { passive: true });
+  },
+
   pickBestVoice(langPrefix) {
     if (!this.voices.length && 'speechSynthesis' in window) {
-      this.voices = window.speechSynthesis.getVoices() || [];
+      try {
+        this.voices = window.speechSynthesis.getVoices() || [];
+      } catch (e) {}
     }
-    const candidates = this.voices.filter(v => v.lang && v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
+
+    const prefix = String(langPrefix || '').toLowerCase();
+    const candidates = this.voices.filter(v => {
+      if (!v || !v.lang) return false;
+      const l = v.lang.toLowerCase();
+      if (prefix.startsWith('zh')) {
+        // 严格筛选普通话/国语，排除粤语 zh-hk / zh-mo
+        return l === 'zh-cn' || l === 'zh-tw' || l === 'zh-sg' || l.startsWith('zh-cmn');
+      }
+      return l.startsWith(prefix);
+    });
+
     if (!candidates.length) return null;
 
-    const preferredKeywords = langPrefix.startsWith('zh')
-      ? ['xiaoxiao', 'ting-ting', 'tingting', 'mei-jia', 'google 普通话', 'huihui', 'yaoyao', 'female']
-      : ['samantha', 'jenny', 'aria', 'google us english', 'zira', 'victoria', 'female'];
+    const preferredKeywords = prefix.startsWith('zh')
+      ? ['tingting', 'ting-ting', 'xiaoxiao', 'meijia', 'mei-jia', 'google 普通话', 'huihui', 'yaoyao']
+      : ['samantha', 'jenny', 'aria', 'google us english', 'zira', 'victoria'];
 
     for (const kw of preferredKeywords) {
-      const found = candidates.find(v => v.name.toLowerCase().includes(kw));
+      const found = candidates.find(v => v.name && v.name.toLowerCase().includes(kw));
       if (found) return found;
     }
     return candidates[0];
   },
 
   createUtterance(text, langCode) {
-    const u = new SpeechSynthesisUtterance(text);
+    const fixedText = this.normalizeText(text, langCode);
+    const u = new SpeechSynthesisUtterance(fixedText);
     u.lang = langCode;
-    u.pitch = 1.12;
+    u.pitch = 1.08;
     u.rate = 0.96;
     u.volume = 1.0;
 
@@ -351,6 +406,7 @@ const SpeechManager = {
 
   initUI() {
     this.initVoices();
+    this.bindGestureUnlock();
     const label = document.getElementById('langBtnLabel');
     const icon = document.getElementById('langBtnIcon');
     if (label) {
@@ -359,21 +415,10 @@ const SpeechManager = {
     if (icon) {
       icon.textContent = this.lang === 'zh' ? '🇨🇳' : '🇬🇧';
     }
-    if (!this._gestureBound) {
-      this._gestureBound = true;
-      const unlock = async () => {
-        try {
-          if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
-            await Tone.start();
-          }
-        } catch (e) {}
-      };
-      document.addEventListener('touchstart', unlock, { passive: true, once: true });
-      document.addEventListener('pointerdown', unlock, { passive: true, once: true });
-    }
   },
 
   toggleLanguage() {
+    this.gestureUnlocked = true;
     SoundFX.playBeep();
     this.lang = this.lang === 'zh' ? 'en' : 'zh';
     StorageManager.set(StorageManager.KEYS.LANG, this.lang);
@@ -397,19 +442,36 @@ const SpeechManager = {
       clearTimeout(this.currentTimer);
       this.currentTimer = null;
     }
+    if (this.fallbackTimer) {
+      clearTimeout(this.fallbackTimer);
+      this.fallbackTimer = null;
+    }
+    this.pendingUtteranceQueue = [];
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+      try {
+        window.speechSynthesis.cancel();
+      } catch (e) {}
     }
   },
 
   speakSingle(text, langCode = null) {
     if (!text || !('speechSynthesis' in window)) return;
     this.stop();
-    try {
-      const targetLang = langCode || (this.lang === 'en' ? 'en-US' : 'zh-CN');
-      const u = this.createUtterance(text, targetLang);
-      window.speechSynthesis.speak(u);
-    } catch (e) {}
+
+    const targetLang = langCode || (this.lang === 'en' ? 'en-US' : 'zh-CN');
+    const playAction = () => {
+      try {
+        const u = this.createUtterance(text, targetLang);
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    };
+
+    // 如果尚未发生过本页手势，先加入待播队列，同时尝试立即播放（支持 Chrome 自动播放与 Safari 首次触摸补播）
+    if (!this.gestureUnlocked) {
+      this.pendingUtteranceQueue = [playAction];
+    }
+
+    setTimeout(playAction, 40);
   },
 
   speakByMode(zhText, enText) {
@@ -424,18 +486,42 @@ const SpeechManager = {
     if (!('speechSynthesis' in window)) return;
     this.stop();
 
-    try {
-      const zhUtterance = this.createUtterance(zhText, 'zh-CN');
-      const enUtterance = this.createUtterance(enText, 'en-US');
+    const playBilingualAction = () => {
+      try {
+        const zhUtterance = this.createUtterance(zhText, 'zh-CN');
+        const enUtterance = this.createUtterance(enText, 'en-US');
+        let enStarted = false;
 
-      zhUtterance.onend = () => {
-        this.currentTimer = setTimeout(() => {
-          window.speechSynthesis.speak(enUtterance);
-        }, 220);
-      };
+        const triggerEn = () => {
+          if (enStarted) return;
+          enStarted = true;
+          if (this.fallbackTimer) {
+            clearTimeout(this.fallbackTimer);
+            this.fallbackTimer = null;
+          }
+          this.currentTimer = setTimeout(() => {
+            try {
+              window.speechSynthesis.speak(enUtterance);
+            } catch (e) {}
+          }, 180);
+        };
 
-      window.speechSynthesis.speak(zhUtterance);
-    } catch (e) {}
+        zhUtterance.onend = triggerEn;
+        zhUtterance.onerror = triggerEn;
+
+        // 兜底定时器：防止 iOS Safari 偶尔不触发 onend 导致英文未播报
+        const estimatedZhMs = Math.max(900, String(zhText).length * 260 + 400);
+        this.fallbackTimer = setTimeout(triggerEn, estimatedZhMs);
+
+        window.speechSynthesis.speak(zhUtterance);
+      } catch (e) {}
+    };
+
+    if (!this.gestureUnlocked) {
+      this.pendingUtteranceQueue = [playBilingualAction];
+    }
+
+    setTimeout(playBilingualAction, 40);
   }
 };
 
@@ -447,7 +533,7 @@ const ProductCatalog = {
     {
       id: 'red_green_tee',
       zh: '红绿小可爱',
-      en: 'Cutie Yi Yi',
+      en: 'Cutie Yiyi',
       defaultName: '相依',
       bg: '#FFE4E6',
       svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
@@ -900,6 +986,7 @@ const SharedUI = {
     ProductCatalog.initPrices();
     CartEngine.init();
     SpeechManager.initVoices();
+    SpeechManager.bindGestureUnlock();
 
     const staff = StorageManager.get(StorageManager.KEYS.STAFF, null);
     if (options.requireAuth && (!staff || !staff.name)) {
