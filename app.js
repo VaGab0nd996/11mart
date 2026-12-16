@@ -296,6 +296,23 @@ const SpeechManager = {
     window.speechSynthesis.onvoiceschanged = load;
   },
 
+  const PRONUNCIATION_FIXES = [
+    { pattern: /\byiyi\b/gi, replacement: '依依' },
+  // 如 iOS 仍将“店长”读成 chang，可按实际真机测试微调此映射
+    { pattern: /小店长/g, replacement: '小店长' }
+  ];
+
+  function normalizeSpeechText(text, langCode) {
+    let out = String(text || '');
+    if (String(langCode).toLowerCase().startsWith('zh')) {
+      for (const rule of PRONUNCIATION_FIXES) {
+        out = out.replace(rule.pattern, rule.replacement);
+      }
+    }
+    return out;
+  }
+
+  
   pickBestVoice(langPrefix) {
     if (!this.voices.length && 'speechSynthesis' in window) {
       this.voices = window.speechSynthesis.getVoices() || [];
@@ -341,6 +358,18 @@ const SpeechManager = {
     }
     if (icon) {
       icon.textContent = this.lang === 'zh' ? '🇨🇳' : '🇬🇧';
+    }
+    if (!this._gestureBound) {
+      this._gestureBound = true;
+      const unlock = async () => {
+        try {
+          if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
+            await Tone.start();
+          }
+        } catch (e) {}
+      };
+      document.addEventListener('touchstart', unlock, { passive: true, once: true });
+      document.addEventListener('pointerdown', unlock, { passive: true, once: true });
     }
   },
 
@@ -418,7 +447,7 @@ const ProductCatalog = {
     {
       id: 'red_green_tee',
       zh: '红绿小可爱',
-      en: 'Cutie Yiyi',
+      en: 'Cutie Yi Yi',
       defaultName: '相依',
       bg: '#FFE4E6',
       svg: `<svg viewBox="0 0 32 32" class="w-full h-full pixel-art">
