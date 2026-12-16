@@ -1,7 +1,7 @@
 /**
  * ==========================================================================
  * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
- * 支持中/英界面切换语音、员工/仓库管理员登录状态、塑料袋($0.10)与分(Cents)级计算
+ * 新增：跨设备存档导出/导入 (Sync Code) + 跨设备统一语音音色与音调匹配
  * ==========================================================================
  */
 
@@ -41,6 +41,43 @@ const StorageManager = {
     try {
       localStorage.removeItem(key);
     } catch (e) {}
+  },
+
+  // 导出全站数据（定价、库存、新增/删除商品、积分）为可复制分享的 Base64 存档码
+  exportAllData() {
+    const payload = {
+      v: 1,
+      prices: this.get(this.KEYS.PRICES, {}),
+      stock: this.get(this.KEYS.STOCK, {}),
+      custom: this.get(this.KEYS.CUSTOM_PRODUCTS, []),
+      deleted: this.get(this.KEYS.DELETED_PRODUCTS, []),
+      rewards: this.get(this.KEYS.REWARDS, { stars: 0, orders: 0 })
+    };
+    const jsonStr = JSON.stringify(payload);
+    return btoa(unescape(encodeURIComponent(jsonStr)));
+  },
+
+  // 从存档码导入并覆盖当前设备数据
+  importAllData(codeStr) {
+    try {
+      const clean = String(codeStr || '').trim();
+      if (!clean) return false;
+      const jsonStr = decodeURIComponent(escape(atob(clean)));
+      const payload = JSON.parse(jsonStr);
+      if (!payload || typeof payload !== 'object' || !payload.prices) {
+        return false;
+      }
+      this.set(this.KEYS.PRICES, payload.prices || {});
+      this.set(this.KEYS.STOCK, payload.stock || {});
+      this.set(this.KEYS.CUSTOM_PRODUCTS, payload.custom || []);
+      this.set(this.KEYS.DELETED_PRODUCTS, payload.deleted || []);
+      if (payload.rewards) {
+        this.set(this.KEYS.REWARDS, payload.rewards);
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 };
 
@@ -95,17 +132,62 @@ const SoundFX = {
 };
 
 /**
- * 中英文双语语音播报与界面语言管理 (Web Speech API)
+ * 中英文双语语音播报与统一音色/音调匹配引擎 (Web Speech API)
  */
 const SpeechManager = {
   lang: StorageManager.get(StorageManager.KEYS.LANG, 'zh'), // 'zh' | 'en'
   currentTimer: null,
+  voices: [],
+
+  initVoices() {
+    if (!('speechSynthesis' in window)) return;
+    const load = () => {
+      this.voices = window.speechSynthesis.getVoices() || [];
+    };
+    load();
+    window.speechSynthesis.onvoiceschanged = load;
+  },
+
+  // 跨设备优先匹配柔和清晰的甜美女声，尽量减少不同设备的音色差异
+  pickBestVoice(langPrefix) {
+    if (!this.voices.length && 'speechSynthesis' in window) {
+      this.voices = window.speechSynthesis.getVoices() || [];
+    }
+    const candidates = this.voices.filter(v => v.lang && v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
+    if (!candidates.length) return null;
+
+    const preferredKeywords = langPrefix.startsWith('zh')
+      ? ['xiaoxiao', 'ting-ting', 'tingting', 'mei-jia', 'google 普通话', 'huihui', 'yaoyao', 'female']
+      : ['samantha', 'jenny', 'aria', 'google us english', 'zira', 'victoria', 'female'];
+
+    for (const kw of preferredKeywords) {
+      const found = candidates.find(v => v.name.toLowerCase().includes(kw));
+      if (found) return found;
+    }
+    return candidates[0];
+  },
+
+  createUtterance(text, langCode) {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = langCode;
+    // 统一锁定清脆甜美的儿童语音音调与语速
+    u.pitch = 1.12;
+    u.rate = 0.96;
+    u.volume = 1.0;
+
+    const voice = this.pickBestVoice(langCode.startsWith('zh') ? 'zh' : 'en');
+    if (voice) {
+      u.voice = voice;
+    }
+    return u;
+  },
 
   isEnglish() {
     return this.lang === 'en';
   },
 
   initUI() {
+    this.initVoices();
     const label = document.getElementById('langBtnLabel');
     const icon = document.getElementById('langBtnIcon');
     if (label) {
@@ -150,9 +232,7 @@ const SpeechManager = {
     this.stop();
     try {
       const targetLang = langCode || (this.lang === 'en' ? 'en-US' : 'zh-CN');
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = targetLang;
-      u.rate = 0.96;
+      const u = this.createUtterance(text, targetLang);
       window.speechSynthesis.speak(u);
     } catch (e) {}
   },
@@ -170,13 +250,8 @@ const SpeechManager = {
     this.stop();
 
     try {
-      const zhUtterance = new SpeechSynthesisUtterance(zhText);
-      zhUtterance.lang = 'zh-CN';
-      zhUtterance.rate = 0.95;
-
-      const enUtterance = new SpeechSynthesisUtterance(enText);
-      enUtterance.lang = 'en-US';
-      enUtterance.rate = 0.95;
+      const zhUtterance = this.createUtterance(zhText, 'zh-CN');
+      const enUtterance = this.createUtterance(enText, 'en-US');
 
       zhUtterance.onend = () => {
         this.currentTimer = setTimeout(() => {
@@ -323,63 +398,63 @@ const ProductCatalog = {
 
   ITEMS: [
     // A. 水果 Fruits (12种)
-    { id: 'grapes', category: 'fruits', zh: '葡萄', en: 'Grapes', bg: '#F3E8FF',
+    { id: 'grapes', category: 'fruits', zh: '葡萄', en: 'Grapes', bg: '#F3E8FF', defaultCents: 250,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#65A30D"/><rect x="5" y="3" width="6" height="1" fill="#84CC16"/><rect x="4" y="5" width="3" height="3" fill="#9333EA"/><rect x="9" y="5" width="3" height="3" fill="#9333EA"/><rect x="6" y="6" width="4" height="3" fill="#A855F7"/><rect x="5" y="8" width="3" height="3" fill="#7E22CE"/><rect x="8" y="8" width="3" height="3" fill="#9333EA"/><rect x="6" y="11" width="4" height="3" fill="#7E22CE"/></svg>` },
-    { id: 'banana', category: 'fruits', zh: '香蕉', en: 'Banana', bg: '#FEF9C3',
+    { id: 'banana', category: 'fruits', zh: '香蕉', en: 'Banana', bg: '#FEF9C3', defaultCents: 120,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="10" y="2" width="2" height="2" fill="#78350F"/><rect x="9" y="4" width="3" height="3" fill="#FACC15"/><rect x="7" y="6" width="4" height="4" fill="#FDE047"/><rect x="4" y="9" width="6" height="3" fill="#FACC15"/><rect x="3" y="11" width="4" height="2" fill="#EAB308"/><rect x="2" y="12" width="2" height="1" fill="#78350F"/></svg>` },
-    { id: 'watermelon', category: 'fruits', zh: '西瓜', en: 'Watermelon', bg: '#DCFCE7',
+    { id: 'watermelon', category: 'fruits', zh: '西瓜', en: 'Watermelon', bg: '#DCFCE7', defaultCents: 350,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="8" width="12" height="3" fill="#16A34A"/><rect x="3" y="11" width="10" height="2" fill="#15803D"/><rect x="3" y="7" width="10" height="2" fill="#BBF7D0"/><rect x="4" y="4" width="8" height="3" fill="#F43F5E"/><rect x="6" y="2" width="4" height="2" fill="#FB7185"/><rect x="6" y="5" width="1" height="1" fill="#3B2848"/><rect x="9" y="5" width="1" height="1" fill="#3B2848"/></svg>` },
-    { id: 'strawberry', category: 'fruits', zh: '草莓', en: 'Strawberry', bg: '#FFE4E6',
+    { id: 'strawberry', category: 'fruits', zh: '草莓', en: 'Strawberry', bg: '#FFE4E6', defaultCents: 280,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="5" y="2" width="6" height="2" fill="#22C55E"/><rect x="7" y="1" width="2" height="1" fill="#16A34A"/><rect x="4" y="4" width="8" height="5" fill="#F43F5E"/><rect x="5" y="9" width="6" height="3" fill="#E11D48"/><rect x="6" y="12" width="4" height="2" fill="#BE123C"/><rect x="6" y="6" width="1" height="1" fill="#FEF08A"/><rect x="9" y="6" width="1" height="1" fill="#FEF08A"/><rect x="7" y="9" width="1" height="1" fill="#FEF08A"/></svg>` },
-    { id: 'mangosteen', category: 'fruits', zh: '山竹', en: 'Mangosteen', bg: '#F3E8FF',
+    { id: 'mangosteen', category: 'fruits', zh: '山竹', en: 'Mangosteen', bg: '#F3E8FF', defaultCents: 320,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#16A34A"/><rect x="5" y="3" width="6" height="2" fill="#4ADE80"/><rect x="4" y="5" width="8" height="7" fill="#581C87"/><rect x="5" y="12" width="6" height="2" fill="#3B0764"/><rect x="6" y="6" width="2" height="2" fill="#7E22CE"/></svg>` },
-    { id: 'durian', category: 'fruits', zh: '榴莲', en: 'Durian', bg: '#ECFCCB',
+    { id: 'durian', category: 'fruits', zh: '榴莲', en: 'Durian', bg: '#ECFCCB', defaultCents: 480,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="1" width="2" height="2" fill="#78350F"/><rect x="4" y="3" width="8" height="10" fill="#84CC16"/><rect x="3" y="5" width="10" height="6" fill="#65A30D"/><rect x="5" y="5" width="2" height="2" fill="#FEF08A"/><rect x="9" y="5" width="2" height="2" fill="#FEF08A"/><rect x="5" y="9" width="2" height="2" fill="#FEF08A"/><rect x="9" y="9" width="2" height="2" fill="#FEF08A"/></svg>` },
-    { id: 'orange', category: 'fruits', zh: '橙子', en: 'Orange', bg: '#FFEDD5',
+    { id: 'orange', category: 'fruits', zh: '橙子', en: 'Orange', bg: '#FFEDD5', defaultCents: 150,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="3" height="2" fill="#22C55E"/><rect x="4" y="4" width="8" height="8" fill="#F97316"/><rect x="3" y="6" width="10" height="4" fill="#FB923C"/><rect x="5" y="6" width="2" height="2" fill="#FED7AA"/></svg>` },
-    { id: 'peach', category: 'fruits', zh: '桃子', en: 'Peach', bg: '#FCE7F3',
+    { id: 'peach', category: 'fruits', zh: '桃子', en: 'Peach', bg: '#FCE7F3', defaultCents: 180,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="3" height="2" fill="#22C55E"/><rect x="4" y="4" width="8" height="7" fill="#FB7185"/><rect x="5" y="11" width="6" height="2" fill="#F43F5E"/><rect x="7" y="13" width="2" height="1" fill="#E11D48"/><rect x="5" y="5" width="3" height="3" fill="#FECDD3"/></svg>` },
-    { id: 'kiwi', category: 'fruits', zh: '奇异果', en: 'Kiwi', bg: '#DCFCE7',
+    { id: 'kiwi', category: 'fruits', zh: '奇异果', en: 'Kiwi', bg: '#DCFCE7', defaultCents: 160,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="4" width="10" height="8" fill="#92400E"/><rect x="4" y="5" width="8" height="6" fill="#84CC16"/><rect x="6" y="7" width="4" height="2" fill="#FEF9C3"/><rect x="5" y="6" width="1" height="1" fill="#3B2848"/><rect x="10" y="6" width="1" height="1" fill="#3B2848"/><rect x="5" y="9" width="1" height="1" fill="#3B2848"/><rect x="10" y="9" width="1" height="1" fill="#3B2848"/></svg>` },
-    { id: 'pineapple', category: 'fruits', zh: '菠萝', en: 'Pineapple', bg: '#FEF9C3',
+    { id: 'pineapple', category: 'fruits', zh: '菠萝', en: 'Pineapple', bg: '#FEF9C3', defaultCents: 290,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="1" width="4" height="2" fill="#16A34A"/><rect x="4" y="3" width="8" height="2" fill="#22C55E"/><rect x="4" y="5" width="8" height="9" fill="#FACC15"/><rect x="5" y="7" width="2" height="2" fill="#D97706"/><rect x="9" y="7" width="2" height="2" fill="#D97706"/><rect x="7" y="10" width="2" height="2" fill="#D97706"/></svg>` },
-    { id: 'lemon', category: 'fruits', zh: '柠檬', en: 'Lemon', bg: '#FEFCE8',
+    { id: 'lemon', category: 'fruits', zh: '柠檬', en: 'Lemon', bg: '#FEFCE8', defaultCents: 110,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="7" width="2" height="2" fill="#EAB308"/><rect x="12" y="7" width="2" height="2" fill="#EAB308"/><rect x="4" y="5" width="8" height="6" fill="#FDE047"/><rect x="5" y="4" width="6" height="8" fill="#FACC15"/><rect x="6" y="6" width="3" height="2" fill="#FEF9C3"/></svg>` },
-    { id: 'asian_pear', category: 'fruits', zh: '雪梨', en: 'Pear', bg: '#FEF9C3',
+    { id: 'asian_pear', category: 'fruits', zh: '雪梨', en: 'Pear', bg: '#FEF9C3', defaultCents: 140,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="2" height="2" fill="#78350F"/><rect x="5" y="4" width="6" height="8" fill="#FDE047"/><rect x="4" y="6" width="8" height="5" fill="#FEF08A"/><rect x="6" y="12" width="4" height="1" fill="#EAB308"/><rect x="6" y="6" width="1" height="1" fill="#CA8A04"/><rect x="9" y="8" width="1" height="1" fill="#CA8A04"/></svg>` },
 
     // B. 蔬菜 Vegetables (4种)
-    { id: 'cabbage', category: 'vegetables', zh: '包菜', en: 'Cabbage', bg: '#DCFCE7',
+    { id: 'cabbage', category: 'vegetables', zh: '包菜', en: 'Cabbage', bg: '#DCFCE7', defaultCents: 130,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="4" y="3" width="8" height="10" fill="#4ADE80"/><rect x="3" y="5" width="10" height="6" fill="#22C55E"/><rect x="5" y="5" width="6" height="6" fill="#BBF7D0"/><rect x="6" y="6" width="4" height="4" fill="#86EFAC"/></svg>` },
-    { id: 'peanuts', category: 'vegetables', zh: '花生', en: 'Peanuts', bg: '#FEF3C7',
+    { id: 'peanuts', category: 'vegetables', zh: '花生', en: 'Peanuts', bg: '#FEF3C7', defaultCents: 190,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="5" y="2" width="6" height="4" fill="#F59E0B"/><rect x="6" y="6" width="4" height="3" fill="#D97706"/><rect x="5" y="9" width="6" height="5" fill="#F59E0B"/><rect x="7" y="4" width="2" height="8" fill="#FDE68A"/></svg>` },
-    { id: 'broccoli', category: 'vegetables', zh: '西兰花', en: 'Broccoli', bg: '#DCFCE7',
+    { id: 'broccoli', category: 'vegetables', zh: '西兰花', en: 'Broccoli', bg: '#DCFCE7', defaultCents: 170,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="4" y="3" width="8" height="4" fill="#16A34A"/><rect x="3" y="5" width="10" height="3" fill="#15803D"/><rect x="6" y="8" width="4" height="6" fill="#86EFAC"/><rect x="7" y="9" width="2" height="4" fill="#4ADE80"/></svg>` },
-    { id: 'eggs', category: 'vegetables', zh: '鸡蛋', en: 'Eggs', bg: '#FFF7ED',
+    { id: 'eggs', category: 'vegetables', zh: '鸡蛋', en: 'Eggs', bg: '#FFF7ED', defaultCents: 220,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="5" width="5" height="7" fill="#FDE68A"/><rect x="4" y="4" width="3" height="9" fill="#FEF3C7"/><rect x="8" y="6" width="5" height="7" fill="#FDBA74"/><rect x="9" y="5" width="3" height="9" fill="#FED7AA"/></svg>` },
 
     // C. 生鲜 Fresh Food (4种)
-    { id: 'roast_chicken', category: 'fresh', zh: '烧鸡', en: 'Roast Chicken', bg: '#FFEDD5',
+    { id: 'roast_chicken', category: 'fresh', zh: '烧鸡', en: 'Roast Chicken', bg: '#FFEDD5', defaultCents: 450,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="6" width="9" height="6" fill="#D97706"/><rect x="4" y="4" width="7" height="2" fill="#F59E0B"/><rect x="11" y="9" width="3" height="2" fill="#FEF3C7"/><rect x="13" y="8" width="1" height="4" fill="#FFFFFF"/><rect x="5" y="7" width="4" height="2" fill="#FBBF24"/></svg>` },
-    { id: 'fish', category: 'fresh', zh: '鱼', en: 'Fish', bg: '#E0F2FE',
+    { id: 'fish', category: 'fresh', zh: '鱼', en: 'Fish', bg: '#E0F2FE', defaultCents: 310,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="4" y="5" width="7" height="6" fill="#38BDF8"/><rect x="3" y="6" width="9" height="4" fill="#7DD3FC"/><rect x="12" y="4" width="2" height="8" fill="#0284C7"/><rect x="5" y="7" width="1" height="1" fill="#3B2848"/><rect x="7" y="6" width="3" height="3" fill="#BAE6FD"/></svg>` },
-    { id: 'lobster', category: 'fresh', zh: '龙虾', en: 'Lobster', bg: '#FFE4E6',
+    { id: 'lobster', category: 'fresh', zh: '龙虾', en: 'Lobster', bg: '#FFE4E6', defaultCents: 490,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="2" width="3" height="3" fill="#EF4444"/><rect x="10" y="2" width="3" height="3" fill="#EF4444"/><rect x="6" y="4" width="4" height="8" fill="#DC2626"/><rect x="5" y="6" width="6" height="4" fill="#F87171"/><rect x="5" y="12" width="6" height="2" fill="#B91C1C"/></svg>` },
-    { id: 'crab', category: 'fresh', zh: '螃蟹', en: 'Crab', bg: '#FFEDD5',
+    { id: 'crab', category: 'fresh', zh: '螃蟹', en: 'Crab', bg: '#FFEDD5', defaultCents: 420,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="3" width="3" height="3" fill="#F97316"/><rect x="11" y="3" width="3" height="3" fill="#F97316"/><rect x="4" y="6" width="8" height="5" fill="#EA580C"/><rect x="2" y="8" width="2" height="4" fill="#FB923C"/><rect x="12" y="8" width="2" height="4" fill="#FB923C"/><rect x="6" y="7" width="1" height="1" fill="#3B2848"/><rect x="9" y="7" width="1" height="1" fill="#3B2848"/></svg>` },
 
     // D. 餐具 Kitchenware (6种)
-    { id: 'cutting_board', category: 'kitchenware', zh: '菜板', en: 'Cutting Board', bg: '#FEF3C7',
+    { id: 'cutting_board', category: 'kitchenware', zh: '菜板', en: 'Cutting Board', bg: '#FEF3C7', defaultCents: 240,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="2" width="4" height="2" fill="#D97706"/><rect x="4" y="4" width="8" height="10" fill="#F59E0B"/><rect x="5" y="5" width="6" height="8" fill="#FBBF24"/><rect x="7" y="3" width="2" height="1" fill="#FFFDF9"/></svg>` },
-    { id: 'fork', category: 'kitchenware', zh: '叉子', en: 'Fork', bg: '#F1F5F9',
+    { id: 'fork', category: 'kitchenware', zh: '叉子', en: 'Fork', bg: '#F1F5F9', defaultCents: 80,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="5" y="2" width="1" height="4" fill="#94A3B8"/><rect x="7" y="2" width="2" height="4" fill="#94A3B8"/><rect x="10" y="2" width="1" height="4" fill="#94A3B8"/><rect x="5" y="6" width="6" height="2" fill="#64748B"/><rect x="7" y="8" width="2" height="6" fill="#94A3B8"/></svg>` },
-    { id: 'butter_knife', category: 'kitchenware', zh: '黄油刀', en: 'Butter Knife', bg: '#F1F5F9',
+    { id: 'butter_knife', category: 'kitchenware', zh: '黄油刀', en: 'Butter Knife', bg: '#F1F5F9', defaultCents: 90,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="7" y="2" width="3" height="6" fill="#CBD5E1"/><rect x="7" y="2" width="1" height="6" fill="#94A3B8"/><rect x="7" y="8" width="2" height="6" fill="#F59E0B"/></svg>` },
-    { id: 'plate', category: 'kitchenware', zh: '碟子', en: 'Plate', bg: '#E0F2FE',
+    { id: 'plate', category: 'kitchenware', zh: '碟子', en: 'Plate', bg: '#E0F2FE', defaultCents: 150,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="2" y="6" width="12" height="4" fill="#93C5FD"/><rect x="4" y="5" width="8" height="6" fill="#DBEAFE"/><rect x="5" y="7" width="6" height="2" fill="#FFFFFF"/></svg>` },
-    { id: 'bowl', category: 'kitchenware', zh: '碗', en: 'Bowl', bg: '#FCE7F3',
+    { id: 'bowl', category: 'kitchenware', zh: '碗', en: 'Bowl', bg: '#FCE7F3', defaultCents: 140,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="3" y="6" width="10" height="2" fill="#F472B6"/><rect x="4" y="8" width="8" height="3" fill="#EC4899"/><rect x="6" y="11" width="4" height="2" fill="#DB2777"/></svg>` },
-    { id: 'spoon', category: 'kitchenware', zh: '勺子', en: 'Spoon', bg: '#F1F5F9',
+    { id: 'spoon', category: 'kitchenware', zh: '勺子', en: 'Spoon', bg: '#F1F5F9', defaultCents: 75,
       svg: `<svg viewBox="0 0 16 16" class="w-full h-full pixel-art"><rect x="6" y="2" width="4" height="5" fill="#CBD5E1"/><rect x="7" y="3" width="2" height="3" fill="#F8FAFC"/><rect x="7" y="7" width="2" height="7" fill="#94A3B8"/></svg>` }
   ],
 
@@ -439,8 +514,8 @@ const ProductCatalog = {
 
     this.allItems.forEach(item => {
       if (typeof savedPrices[item.id] !== 'number') {
-        const steps = Math.floor(Math.random() * 91); // $0.50 ~ $5.00
-        savedPrices[item.id] = 50 + steps * 5;
+        // 使用固定的官方初始单价，确保多设备首次打开价格也完全一致
+        savedPrices[item.id] = typeof item.defaultCents === 'number' ? item.defaultCents : 150;
         pricesChanged = true;
       }
       if (typeof savedStock[item.id] !== 'number') {
@@ -533,7 +608,7 @@ const ProductCatalog = {
  * 购物车与整数分（Cents）金额计算引擎（含会员、塑料袋 10 cents 与折扣）
  */
 const CartEngine = {
-  BAG_UNIT_CENTS: 10, // 每个塑料袋 1 角 ($0.10)
+  BAG_UNIT_CENTS: 10,
   items: {},
   meta: {
     isMember: false,
@@ -651,6 +726,7 @@ const SharedUI = {
   initPage(options = { requireAuth: true }) {
     ProductCatalog.initPrices();
     CartEngine.init();
+    SpeechManager.initVoices();
 
     const staff = StorageManager.get(StorageManager.KEYS.STAFF, null);
     if (options.requireAuth && (!staff || !staff.name)) {

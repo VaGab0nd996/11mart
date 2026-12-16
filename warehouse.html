@@ -30,7 +30,7 @@
             </span>
           </div>
           <p class="text-xs sm:text-sm font-bold text-[#6B4C7A] mt-1">
-            调整商品库存与单价、新增或下架货品，新增货品会立即同步到扫描台！
+            调整商品库存与单价、新增或下架货品，支持一键导出/导入存档码跨设备同步！
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -42,6 +42,29 @@
           </a>
         </div>
       </div>
+
+      <!-- 跨设备存档码同步区（解决换手机/电脑后积分、定价、库存、新增商品不同步问题） -->
+      <section class="pixel-box-sm bg-[#FEF9C3]/80 p-4 sm:p-5 my-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-black text-[#CA8A04] flex items-center gap-1.5">
+              <span>🔄</span>
+              <span>跨设备数据同步 / Sync Across Devices</span>
+            </h3>
+            <p class="text-xs font-bold text-[#6B4C7A] mt-0.5">
+              换新手机或电脑登录时，粘贴之前导出的「超市存档码」，即可瞬间恢复所有星星积分、定价、库存与新增商品！
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2 shrink-0">
+            <button type="button" onclick="handleExportSyncCode()" class="pixel-btn btn-yellow px-3.5 py-2 text-xs sm:text-sm">
+              📤 导出并复制存档码
+            </button>
+            <button type="button" onclick="openImportSyncModal()" class="pixel-btn btn-purple px-3.5 py-2 text-xs sm:text-sm">
+              📥 粘贴导入存档码
+            </button>
+          </div>
+        </div>
+      </section>
 
       <!-- 新增货品表单 -->
       <section class="pixel-box-sm bg-[#E0F2FE]/60 p-4 sm:p-5 my-5">
@@ -120,6 +143,30 @@
     </div>
   </main>
 
+  <!-- 导出/导入存档码弹窗 -->
+  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-[#3B2848]/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="pixel-box bg-[#FFFDF9] max-w-lg w-full p-6">
+      <h3 id="syncModalTitle" class="text-xl font-black text-[#3B2848] text-center">🔄 超市存档码</h3>
+      <p id="syncModalDesc" class="text-xs font-bold text-[#6B4C7A] text-center mt-1"></p>
+
+      <textarea
+        id="syncCodeTextarea"
+        rows="4"
+        class="pixel-input w-full p-3 text-xs font-mono mt-4 break-all"
+        placeholder="在这里粘贴存档码..."
+      ></textarea>
+
+      <div class="grid grid-cols-2 gap-3 mt-4">
+        <button type="button" onclick="closeSyncModal()" class="pixel-btn btn-white py-2.5 text-sm">
+          关闭 / Close
+        </button>
+        <button type="button" id="syncModalActionBtn" class="pixel-btn btn-mint py-2.5 text-sm">
+          确认 / Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
   <script>
     const CATEGORY_LABELS = {
@@ -128,6 +175,65 @@
       fresh: '🦞 生鲜 Fresh Food',
       kitchenware: '🍽️ 餐具 Kitchenware'
     };
+
+    function handleExportSyncCode() {
+      SoundFX.playAdd();
+      const code = StorageManager.exportAllData();
+      const modal = document.getElementById('syncModal');
+      const textarea = document.getElementById('syncCodeTextarea');
+      const actionBtn = document.getElementById('syncModalActionBtn');
+
+      document.getElementById('syncModalTitle').textContent = '📤 已生成超市存档码';
+      document.getElementById('syncModalDesc').textContent = '请复制下方完整代码发到微信/备忘录，在另一台设备粘贴导入即可同步！';
+      textarea.value = code;
+      textarea.readOnly = true;
+
+      actionBtn.textContent = '📋 一键复制 / Copy';
+      actionBtn.onclick = () => {
+        textarea.select();
+        navigator.clipboard?.writeText(code);
+        SoundFX.playSuccess();
+        SharedUI.showToast('✅ 存档码已复制！快去另一台设备粘贴吧！');
+      };
+
+      modal.classList.remove('hidden');
+      textarea.select();
+    }
+
+    function openImportSyncModal() {
+      SoundFX.playBeep();
+      const modal = document.getElementById('syncModal');
+      const textarea = document.getElementById('syncCodeTextarea');
+      const actionBtn = document.getElementById('syncModalActionBtn');
+
+      document.getElementById('syncModalTitle').textContent = '📥 导入超市存档码';
+      document.getElementById('syncModalDesc').textContent = '在下方粘贴从另一台设备复制的存档码，点击确认恢复所有积分、定价与货品：';
+      textarea.value = '';
+      textarea.readOnly = false;
+
+      actionBtn.textContent = '✅ 确认恢复数据';
+      actionBtn.onclick = () => {
+        const ok = StorageManager.importAllData(textarea.value);
+        if (!ok) {
+          SoundFX.playError();
+          SharedUI.showToast('⚠️ 存档码格式不正确，请检查是否复制完整！');
+          return;
+        }
+        SoundFX.playSuccess();
+        ProductCatalog.initPrices();
+        renderWarehouseList();
+        closeSyncModal();
+        SharedUI.showToast('🎉 数据同步成功！所有星星、定价与货品已恢复！');
+      };
+
+      modal.classList.remove('hidden');
+      setTimeout(() => textarea.focus(), 60);
+    }
+
+    function closeSyncModal() {
+      SoundFX.playBeep();
+      document.getElementById('syncModal').classList.add('hidden');
+    }
 
     function renderWarehouseList() {
       const container = document.getElementById('warehouseList');
