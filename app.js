@@ -1,5 +1,232 @@
 /**
- * 纯净低噪点复古音效（原生 Web Audio API，解决 iOS 上 Tone.js 与语音冲突产生的爆音杂音）
+ * ==========================================================================
+ * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
+ * 支持：Google Sheet 云端双向同步 + 纯净防爆音音效 + iOS Safari 无感自动语音
+ * ==========================================================================
+ */
+
+const StorageManager = {
+  KEYS: {
+    STAFF: 'ps_staff_info',
+    WAREHOUSE_ADMIN: 'ps_warehouse_admin',
+    PRICES: 'ps_product_prices',
+    STOCK: 'ps_product_stock',
+    CUSTOM_PRODUCTS: 'ps_custom_products',
+    DELETED_PRODUCTS: 'ps_deleted_products',
+    CART: 'ps_cart_items',
+    META: 'ps_checkout_meta',
+    LAST_RECEIPT: 'ps_last_receipt',
+    REWARDS: 'ps_rewards_data',
+    LANG: 'ps_interface_lang',
+    SHEET_URL: 'ps_google_sheet_url',
+    LAST_SYNC_TIME: 'ps_last_sync_time'
+  },
+
+  get(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  },
+
+  set(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      console.warn('Storage write failed', e);
+    }
+  },
+
+  remove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (e) {}
+  }
+};
+
+/**
+ * Google Sheet 云端双向读写同步管理器 (CloudSyncManager)
+ */
+const CloudSyncManager = {
+  isSyncing: false,
+
+  captureUrlParam() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlParam = params.get('sheetUrl');
+      if (urlParam && urlParam.startsWith('https://script.google.com/')) {
+        this.setSheetUrl(urlParam.trim());
+        params.delete('sheetUrl');
+        const cleanSearch = params.toString();
+        const newUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '');
+        window.history.replaceState({}, '', newUrl);
+      }
+    } catch (e) {}
+  },
+
+  getSheetUrl() {
+    return StorageManager.get(StorageManager.KEYS.SHEET_URL, '');
+  },
+
+  setSheetUrl(url) {
+    const clean = String(url || '').trim();
+    if (!clean) {
+      StorageManager.remove(StorageManager.KEYS.SHEET_URL);
+    } else {
+      StorageManager.set(StorageManager.KEYS.SHEET_URL, clean);
+    }
+  },
+
+  async pullFromCloud({ silent = true, onUpdated = null } = {}) {
+    const url = this.getSheetUrl();
+    if (!url) {
+      if (!silent) SharedUI.showToast('⚠️ 请先粘贴并保存 Google Apps Script 网址！');
+      return false;
+    }
+    if (this.isSyncing) return false;
+
+    this.isSyncing = true;
+    try {
+      const sep = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${sep}action=pull&t=${Date.now()}`, {
+        method: 'GET',
+        redirect: 'follow'
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+
+      const text = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch (parseErr) {
+        throw new Error('返回内容不是 JSON，请检查 Apps Script 权限是否选了「任何人 Anyone」');
+      }
+
+      if (!data || !data.ok) throw new Error('云端返回状态异常');
+
+      if (!data.hasData) {
+        this.isSyncing = false;
+        const pushed = await this.pushToCloud({ silent });
+        return pushed;
+      }
+
+      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
+      const cloudIds = new Set();
+      const newPrices = {};
+      const newStock = {};
+      const newCustom = [];
+
+      data.products.forEach(p => {
+        if (!p.id) return;
+        cloudIds.add(p.id);
+        newPrices[p.id] = Math.max(10, Math.round(Number(p.priceCents) || 150));
+        newStock[p.id] = Math.max(0, Math.floor(Number(p.stock) || 0));
+
+        if (!baseIds.has(p.id)) {
+          newCustom.push({
+            id: p.id,
+            category: p.category || 'fruits',
+            zh: p.zh || '新商品',
+            en: p.en || 'New Item',
+            bg: p.bg || '#FFE4E6',
+            svg: ProductCatalog.generatePixelIcon(`${p.en}_${p.id}`)
+          });
+        }
+      });
+
+      const newDeleted = ProductCatalog.ITEMS
+        .filter(item => !cloudIds.has(item.id))
+        .map(item => item.id);
+
+      StorageManager.set(StorageManager.KEYS.PRICES, newPrices);
+      StorageManager.set(StorageManager.KEYS.STOCK, newStock);
+      StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, newCustom);
+      StorageManager.set(StorageManager.KEYS.DELETED_PRODUCTS, newDeleted);
+
+      if (data.rewards) {
+        const localRewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+        const mergedRewards = {
+          stars: Math.max(Number(data.rewards.stars) || 0, Number(localRewards.stars) || 0),
+          orders: Math.max(Number(data.rewards.orders) || 0, Number(localRewards.orders) || 0)
+        };
+        StorageManager.set(StorageManager.KEYS.REWARDS, mergedRewards);
+      }
+
+      StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
+      ProductCatalog.initPrices();
+
+      if (!silent) {
+        SharedUI.showToast(`☁️ 拉取成功！共同步 ${data.products.length} 件商品`);
+      }
+      if (typeof onUpdated === 'function') {
+        onUpdated();
+      }
+      return true;
+    } catch (err) {
+      console.warn('Cloud pull failed:', err);
+      if (!silent) {
+        SharedUI.showToast(`⚠️ 拉取失败：${err.message || '请确认脚本已发布且权限为任何人(Anyone)'}`);
+      }
+      return false;
+    } finally {
+      this.isSyncing = false;
+    }
+  },
+
+  async pushToCloud({ silent = true } = {}) {
+    const url = this.getSheetUrl();
+    if (!url) {
+      if (!silent) SharedUI.showToast('⚠️ 请先粘贴 Google Apps Script 网址！');
+      return false;
+    }
+
+    try {
+      ProductCatalog.initPrices();
+      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
+      const productsPayload = ProductCatalog.allItems.map(item => ({
+        id: item.id,
+        category: item.category,
+        zh: item.zh,
+        en: item.en,
+        priceCents: ProductCatalog.getPriceCents(item.id),
+        stock: ProductCatalog.getStock(item.id),
+        bg: item.bg || '#FFE4E6',
+        isCustom: !baseIds.has(item.id)
+      }));
+
+      const rewardsPayload = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
+      const bodyStr = JSON.stringify({
+        action: 'push',
+        products: productsPayload,
+        rewards: rewardsPayload
+      });
+
+      await fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: bodyStr
+      });
+
+      StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
+      if (!silent) {
+        SharedUI.showToast(`✅ 已发送 ${productsPayload.length} 件商品与积分到 Google Sheet！请刷新表格查看`);
+      }
+      return true;
+    } catch (err) {
+      console.warn('Cloud push failed:', err);
+      if (!silent) {
+        SharedUI.showToast(`⚠️ 上传失败：${err.message || '网络请求异常'}`);
+      }
+      return false;
+    }
+  }
+};
+
+/**
+ * 纯净低噪点复古音效（原生 Web Audio API，避免 iOS 上 Tone.js 与语音通道冲突产生的爆音杂音）
  */
 const SoundFX = {
   ctx: null,
@@ -29,7 +256,7 @@ const SoundFX = {
       osc.type = type;
       osc.frequency.setValueAtTime(freq, startTime);
 
-      // 使用平滑淡入淡出包络，彻底消除 iOS 扬声器噼啪爆音
+      // 使用平滑淡入淡出包络，消除 iOS 扬声器噼啪爆音
       gain.gain.setValueAtTime(0.0001, startTime);
       gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
@@ -77,7 +304,7 @@ const SpeechManager = {
     { pattern: /店长/g, replacement: '店掌' }
   ],
   PRONUNCIATION_RULES_EN: [
-    { pattern: /\byiyi\b/gi, replacement: 'e e' }
+    { pattern: /\byiyi\b/gi, replacement: 'ee ee' }
   ],
 
   normalizeText(text, langCode) {
@@ -114,7 +341,6 @@ const SpeechManager = {
       this.gestureUnlocked = true;
       SoundFX.getContext();
 
-      // 在首次用户触碰屏幕时同步唤醒 iOS 语音引擎并补播开场队列
       if ('speechSynthesis' in window) {
         try {
           if (window.speechSynthesis.paused) {
@@ -766,7 +992,6 @@ const CartEngine = {
 
 /**
  * 多页面公共顶部栏、鉴权、自动云端拉取与无刷新页面路由 (SharedUI)
- * 通过无刷新接管同域 .html 跳转，保持 iOS Safari 语音引擎持续激活，实现新页面 100% 自动播报！
  */
 const SharedUI = {
   routerInstalled: false,
@@ -776,7 +1001,7 @@ const SharedUI = {
     if (this.routerInstalled) return;
     this.routerInstalled = true;
 
-    // 1. 拦截页面内所有相对链接点击 (<a href="scan.html"> 等)
+    // 拦截页面内相对 .html 链接点击，保持同一文档上下文以维持 iOS 语音自动播放授权
     document.addEventListener('click', (e) => {
       const anchor = e.target.closest('a[href]');
       if (!anchor) return;
@@ -787,29 +1012,6 @@ const SharedUI = {
         this.navigateTo(href);
       }
     });
-
-    // 2. 拦截 JS 中的 window.location.href = 'xxx.html' 赋值跳转
-    try {
-      const locProto = Object.getPrototypeOf(window.location);
-      const hrefDesc = Object.getOwnPropertyDescriptor(locProto, 'href') || Object.getOwnPropertyDescriptor(window.Location.prototype, 'href');
-      if (hrefDesc && hrefDesc.set) {
-        const nativeHrefSet = hrefDesc.set;
-        Object.defineProperty(window.location, 'href', {
-          configurable: true,
-          get: hrefDesc.get,
-          set: (val) => {
-            const target = String(val || '');
-            if (target && !target.startsWith('http') && (target.endsWith('.html') || target.includes('.html?'))) {
-              SharedUI.navigateTo(target);
-              return;
-            }
-            nativeHrefSet.call(window.location, val);
-          }
-        });
-      }
-    } catch (e) {
-      // 若部分浏览器不允许重定义 location.href，仍可通过点击事件与手动调用无缝跳转
-    }
 
     window.addEventListener('popstate', () => {
       const currentFile = window.location.pathname.split('/').pop() || 'index.html';
@@ -822,7 +1024,6 @@ const SharedUI = {
     this.isNavigating = true;
 
     try {
-      // 保留当前页面正在播放的过渡语音，仅清理定时器
       if (SpeechManager.currentTimer) clearTimeout(SpeechManager.currentTimer);
       if (SpeechManager.fallbackTimer) clearTimeout(SpeechManager.fallbackTimer);
 
@@ -841,7 +1042,6 @@ const SharedUI = {
         window.history.pushState({}, '', url);
       }
 
-      // 执行目标页面内的内联 <script> 并触发 DOMContentLoaded 初始化新页面
       const inlineScripts = Array.from(doc.querySelectorAll('script:not([src])'));
       for (const oldScript of inlineScripts) {
         const newScript = document.createElement('script');
@@ -852,7 +1052,7 @@ const SharedUI = {
       document.dispatchEvent(new Event('DOMContentLoaded'));
       window.scrollTo(0, 0);
     } catch (err) {
-      // 本地 file:// 协议下 fetch 可能受限，自动回退到原生跳转
+      // 本地 file:// 协议下 fetch 受限时自动回退原生跳转
       window.location.assign(url);
     } finally {
       this.isNavigating = false;
