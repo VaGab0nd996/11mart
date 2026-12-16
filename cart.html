@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>XIANG YI'S SUPERMART - 会员与服务确认 | Service & Discount</title>
+  <title>Pixel Supermarket - 购物车 | Shopping Cart</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,398 +15,211 @@
 
   <header id="sharedHeader" class="sticky top-0 z-40 px-3 pt-3 pb-2"></header>
 
-  <main class="max-w-4xl mx-auto px-3 sm:px-4 pt-2">
+  <main class="max-w-5xl mx-auto px-3 sm:px-4 pt-2">
     <div class="pixel-box bg-[#FFFDF9] p-4 sm:p-6">
-      <!-- 顶部导航 -->
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b-3 border-dashed border-[#3B2848]/20">
         <div>
           <h2 class="text-xl sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
-            <span>🛎️</span>
-            <span>收银服务确认 / Member, Bags &amp; Discount</span>
+            <span>🛒</span>
+            <span>购物清单 / Shopping Cart</span>
           </h2>
-          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A]">
-            请依次向顾客确认会员、塑料袋与优惠折扣！
-          </p>
+          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A]">核对商品数量与金额，选择会员折扣吧！</p>
         </div>
-        <a href="scan.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-yellow px-3.5 py-2 text-xs sm:text-sm">
-          ⬅️ 返回扫描商品 / Back to Scan
+        <a href="scan.html" class="pixel-btn btn-yellow px-3.5 py-2 text-xs sm:text-sm">
+          ⬅️ Continue Shopping / 继续购物
         </a>
       </div>
 
-      <!-- 三大服务模块 -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-5">
-        
-        <!-- 1. 会员状态卡片 -->
-        <div class="pixel-box-sm bg-[#E0F2FE]/60 p-4 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-black text-[#0284C7]">📱 1. 会员确认 / Membership</span>
-              <button type="button" onclick="openMemberModal()" class="pixel-btn btn-sky px-3 py-1 text-xs">
-                重新询问
-              </button>
-            </div>
-            <div id="memberStatusDisplay" class="mt-3 p-3 rounded-xl bg-white border-2 border-[#3B2848] text-sm font-extrabold text-[#3B2848]">
-              等待询问顾客...
-            </div>
-          </div>
-          <p class="text-[11px] font-bold text-gray-500 mt-2">
-            提示：选择“是”后需要录入顾客的会员手机号码。
-          </p>
-        </div>
+      <!-- 已选商品列表 -->
+      <div id="cartItemsList" class="divide-y-2 divide-dashed divide-[#E9D5FF] my-3"></div>
 
-        <!-- 2. 塑料袋卡片 -->
-        <div class="pixel-box-sm bg-[#DCFCE7]/60 p-4 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-black text-[#16A34A]">🛍️ 2. 塑料袋 / Plastic Bags</span>
-              <button type="button" onclick="openBagModal()" class="pixel-btn btn-mint px-3 py-1 text-xs">
-                重新询问
-              </button>
-            </div>
-            <div id="bagStatusDisplay" class="mt-3 p-3 rounded-xl bg-white border-2 border-[#3B2848] text-sm font-extrabold text-[#3B2848]">
-              等待询问顾客...
-            </div>
-          </div>
-          <p class="text-[11px] font-bold text-gray-500 mt-2">
-            每个塑料袋 <strong>1 角 ($0.10)</strong>，费用将自动计入总价。
-          </p>
-        </div>
-
+      <!-- 空购物车状态 -->
+      <div id="emptyCartBox" class="hidden py-10 text-center">
+        <div class="text-5xl mb-3">🧺</div>
+        <p class="text-lg font-extrabold text-[#3B2848]">购物车空空如也 / Your cart is empty!</p>
+        <a href="scan.html" class="pixel-btn btn-pink px-5 py-2.5 mt-4">
+          去扫描商品 / Go Scan Items
+        </a>
       </div>
 
-      <!-- 3. 折扣选择区（默认 0%） -->
-      <div class="pixel-box-sm bg-[#FEF9C3]/70 p-4 sm:p-5 mb-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div class="text-base font-black text-[#CA8A04]">
-            🏷️ 3. 选择折扣优惠 / Select Discount
+      <!-- 会员手机号码 + 折扣选择 + 价格汇总 -->
+      <div id="cartCheckoutSection" class="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 space-y-4">
+          <div class="pixel-box-sm bg-[#E0F2FE]/60 p-4">
+            <label for="memberPhoneInput" class="block text-sm font-extrabold text-[#0284C7] mb-1.5">
+              📱 Member Phone Number / 会员手机号码 <span class="text-xs font-normal text-gray-600">(选填 Optional)</span>
+            </label>
+            <input
+              type="tel"
+              id="memberPhoneInput"
+              oninput="updateMemberPhone(this.value)"
+              class="pixel-input w-full px-3.5 py-2.5 text-base"
+              placeholder="输入模拟会员手机号，如 13800138000"
+              maxlength="15"
+            />
           </div>
-          <span class="text-xs font-bold text-gray-600">默认 0% 原价，点选折扣会播放语音提示</span>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="discountOptions">
-          <button type="button" data-disc="0" onclick="selectDiscount(0)" class="disc-card pixel-btn btn-white flex-col py-3 px-2 text-center">
-            <span class="text-base font-black">原价</span>
-            <span class="text-xs font-bold text-gray-500">0% OFF</span>
-          </button>
-          <button type="button" data-disc="10" onclick="selectDiscount(10)" class="disc-card pixel-btn btn-white flex-col py-3 px-2 text-center">
-            <span class="text-base font-black text-[#16A34A]">九折</span>
-            <span class="text-xs font-bold text-[#16A34A]">10% OFF</span>
-          </button>
-          <button type="button" data-disc="20" onclick="selectDiscount(20)" class="disc-card pixel-btn btn-white flex-col py-3 px-2 text-center">
-            <span class="text-base font-black text-[#0284C7]">八折</span>
-            <span class="text-xs font-bold text-[#0284C7]">20% OFF</span>
-          </button>
-          <button type="button" data-disc="30" onclick="selectDiscount(30)" class="disc-card pixel-btn btn-white flex-col py-3 px-2 text-center">
-            <span class="text-base font-black text-[#D95B8A]">七折</span>
-            <span class="text-xs font-bold text-[#D95B8A]">30% OFF</span>
-          </button>
-        </div>
-      </div>
 
-      <!-- 费用明细汇总 -->
-      <div class="pixel-box-sm bg-[#FFD6E5]/45 p-5">
-        <div class="space-y-2 text-sm sm:text-base font-extrabold">
-          <div class="flex justify-between">
-            <span class="text-gray-600">商品总计 (<span id="sumItemCount">0</span> 件) / Goods Subtotal:</span>
-            <span id="sumGoodsSubtotal">$0.00</span>
-          </div>
-          <div class="flex justify-between text-[#16A34A]">
-            <span>塑料袋费用 (<span id="sumBagCount">0</span> 个 × $0.10) / Plastic Bags:</span>
-            <span id="sumBagFee">+$0.00</span>
-          </div>
-          <div class="flex justify-between text-[#7C4DFF]">
-            <span>折扣优惠 (<span id="sumDiscRate">0%</span>) / Discount Amount:</span>
-            <span id="sumDiscAmount">-$0.00</span>
-          </div>
-          <div class="border-t-2 border-dashed border-[#3B2848]/30 pt-3 flex justify-between items-baseline">
-            <span class="text-lg font-black text-[#3B2848]">应付总金额 / Total Due:</span>
-            <span id="sumFinalTotal" class="text-3xl font-black text-[#D95B8A]">$0.00</span>
+          <div class="pixel-box-sm bg-[#FEF9C3]/60 p-4">
+            <div class="text-sm font-extrabold text-[#CA8A04] mb-2.5">
+              🏷️ 选择折扣优惠 / Select Discount
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5" id="discountOptions">
+              <button type="button" data-disc="0" onclick="setDiscount(0)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black">原价</span>
+                <span class="text-xs font-bold text-gray-500">0% OFF</span>
+              </button>
+              <button type="button" data-disc="10" onclick="setDiscount(10)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black text-[#16A34A]">九折</span>
+                <span class="text-xs font-bold text-[#16A34A]">10% OFF</span>
+              </button>
+              <button type="button" data-disc="20" onclick="setDiscount(20)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black text-[#0284C7]">八折</span>
+                <span class="text-xs font-bold text-[#0284C7]">20% OFF</span>
+              </button>
+              <button type="button" data-disc="30" onclick="setDiscount(30)" class="disc-card pixel-btn btn-white flex-col py-2.5 px-2 text-center">
+                <span class="text-sm font-black text-[#D95B8A]">七折</span>
+                <span class="text-xs font-bold text-[#D95B8A]">30% OFF</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
-          <a href="scan.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-white py-3 text-base">
-            ⬅️ 继续扫描商品
-          </a>
-          <button type="button" onclick="proceedToPayment()" class="pixel-btn btn-mint py-3 text-base sm:text-lg">
-            💳 前往付款 / Proceed to Payment
-          </button>
+        <div class="lg:col-span-5">
+          <div class="pixel-box-sm bg-[#FFD6E5]/40 p-5 flex flex-col justify-between h-full">
+            <div class="space-y-2.5 text-sm sm:text-base font-extrabold">
+              <div class="flex justify-between">
+                <span class="text-gray-600">Subtotal / 商品原价:</span>
+                <span id="cartSubtotal">$0.00</span>
+              </div>
+              <div class="flex justify-between text-[#7C4DFF]">
+                <span>Discount / 折扣比例:</span>
+                <span id="cartDiscountRate">0% OFF</span>
+              </div>
+              <div class="flex justify-between text-[#16A34A]">
+                <span>Discount Amount / 优惠金额:</span>
+                <span id="cartDiscountAmount">-$0.00</span>
+              </div>
+              <div class="border-t-2 border-dashed border-[#3B2848]/30 pt-3 flex justify-between items-baseline">
+                <span class="text-base sm:text-lg font-black text-[#3B2848]">Total / 应付金额:</span>
+                <span id="cartFinalTotal" class="text-2xl sm:text-3xl font-black text-[#D95B8A]">$0.00</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
+              <a href="scan.html" class="pixel-btn btn-white py-3 text-sm">
+                继续购物
+              </a>
+              <button onclick="proceedToPayment()" class="pixel-btn btn-mint py-3 text-sm sm:text-base">
+                💳 Proceed to Payment / 前往付款
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </main>
 
-  <!-- 弹窗 1：询问是否是会员 -->
-  <div id="memberModal" class="hidden fixed inset-0 z-50 bg-[#3B2848]/65 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="pixel-box bg-[#FFFDF9] max-w-md w-full p-6 text-center">
-      <div class="text-5xl mb-2">📱</div>
-      <h3 class="text-xl sm:text-2xl font-black text-[#3B2848]">请问您是会员吗？</h3>
-      <p class="text-base font-extrabold text-[#0284C7] mt-1">Are you a member?</p>
-
-      <!-- 第一步：是 / 不是 按钮 -->
-      <div id="memberChoiceStep" class="grid grid-cols-2 gap-3 mt-6">
-        <button type="button" onclick="chooseIsMember(false)" class="pixel-btn btn-white py-3.5 text-base sm:text-lg">
-          ❌ 不是 / No
-        </button>
-        <button type="button" onclick="chooseIsMember(true)" class="pixel-btn btn-sky py-3.5 text-base sm:text-lg">
-          ✅ 是 / Yes
-        </button>
-      </div>
-
-      <!-- 第二步：输入会员手机号码（仅选“是”后显示） -->
-      <div id="memberPhoneStep" class="hidden mt-5 text-left space-y-3">
-        <div class="p-3 rounded-xl bg-[#E0F2FE] border-2 border-[#3B2848] text-center">
-          <div class="text-base font-black text-[#3B2848]">请问您的手机号码是什么？</div>
-          <div class="text-xs font-extrabold text-[#0284C7]">What is your phone number?</div>
-        </div>
-
-        <input
-          type="tel"
-          id="modalMemberPhoneInput"
-          oninput="validatePhoneInput()"
-          class="pixel-input w-full px-4 py-3 text-lg text-center tracking-wider"
-          placeholder="请输入会员手机号码..."
-          maxlength="15"
-        />
-
-        <div class="grid grid-cols-2 gap-3 pt-1">
-          <button type="button" onclick="chooseIsMember(false)" class="pixel-btn btn-white py-3 text-sm">
-            改选非会员
-          </button>
-          <button type="button" id="btnConfirmMemberPhone" onclick="confirmMemberPhone()" disabled class="pixel-btn btn-mint py-3 text-base">
-            确认 / Confirm
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 弹窗 2：询问是否需要塑料袋 -->
-  <div id="bagModal" class="hidden fixed inset-0 z-50 bg-[#3B2848]/65 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="pixel-box bg-[#FFFDF9] max-w-md w-full p-6 text-center">
-      <div class="text-5xl mb-2">🛍️</div>
-      <h3 class="text-xl sm:text-2xl font-black text-[#3B2848]">请问您需要塑料袋吗？</h3>
-      <p class="text-base font-extrabold text-[#16A34A] mt-1">Do you need plastic bags?</p>
-      <p class="text-xs font-bold text-gray-500 mt-1">每个塑料袋 1 角 ($0.10 each)</p>
-
-      <!-- 第一步：需要 / 不需要 -->
-      <div id="bagChoiceStep" class="grid grid-cols-2 gap-3 mt-6">
-        <button type="button" onclick="chooseNeedBag(false)" class="pixel-btn btn-white py-3.5 text-base">
-          🙅 不需要 / No
-        </button>
-        <button type="button" onclick="chooseNeedBag(true)" class="pixel-btn btn-mint py-3.5 text-base">
-          🛍️ 需要 / Yes
-        </button>
-      </div>
-
-      <!-- 第二步：手动输入塑料袋数量 -->
-      <div id="bagQtyStep" class="hidden mt-5 space-y-3">
-        <div class="p-3 rounded-xl bg-[#DCFCE7] border-2 border-[#3B2848]">
-          <div class="text-base font-black text-[#3B2848]">请问您需要多少个塑料袋？</div>
-          <div class="text-xs font-extrabold text-[#16A34A]">How many plastic bags do you need?</div>
-        </div>
-
-        <div class="flex items-center justify-center gap-3">
-          <button type="button" onclick="stepBagQty(-1)" class="pixel-btn btn-pink w-12 h-12 text-2xl font-black">-</button>
-          <input
-            type="number"
-            id="modalBagQtyInput"
-            min="1"
-            max="50"
-            value="1"
-            oninput="updateBagModalPreview()"
-            class="pixel-input w-24 h-12 text-center text-2xl font-black"
-          />
-          <button type="button" onclick="stepBagQty(1)" class="pixel-btn btn-mint w-12 h-12 text-2xl font-black">+</button>
-        </div>
-
-        <div class="text-sm font-extrabold text-[#D95B8A]">
-          塑料袋费用 / Bag Fee: <span id="bagModalFeePreview">$0.10</span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3 pt-1">
-          <button type="button" onclick="chooseNeedBag(false)" class="pixel-btn btn-white py-3 text-sm">
-            改选不需要
-          </button>
-          <button type="button" onclick="confirmBagQty()" class="pixel-btn btn-sky py-3 text-base">
-            确认 / Confirm
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <script src="app.js"></script>
   <script>
-    const DISCOUNT_SPEECH = {
-      0: { zh: '本次购物按原价计算', en: 'Original price, no discount' },
-      10: { zh: '本次购物享有9折优惠', en: 'You get a 10 percent discount' },
-      20: { zh: '本次购物享有8折优惠', en: 'You get a 20 percent discount' },
-      30: { zh: '本次购物享有7折优惠', en: 'You get a 30 percent discount' }
-    };
-
-    function renderServiceSummary() {
+    function renderCart() {
       const summary = CartEngine.getSummary();
+      const listEl = document.getElementById('cartItemsList');
+      const emptyBox = document.getElementById('emptyCartBox');
+      const checkoutSec = document.getElementById('cartCheckoutSection');
 
-      // 会员状态显示
-      const memberEl = document.getElementById('memberStatusDisplay');
-      if (CartEngine.meta.isMember && CartEngine.meta.memberPhone) {
-        memberEl.innerHTML = `<span class="text-[#0284C7]">✅ 尊贵会员</span> · 号码：<span class="font-black text-[#7C4DFF]">${CartEngine.meta.memberPhone}</span>`;
-      } else {
-        memberEl.innerHTML = `<span class="text-gray-600">👤 非会员 / 普通顾客 (Not a member)</span>`;
+      document.getElementById('memberPhoneInput').value = CartEngine.meta.memberPhone || '';
+
+      if (summary.list.length === 0) {
+        listEl.innerHTML = '';
+        emptyBox.classList.remove('hidden');
+        checkoutSec.classList.add('hidden');
+        return;
       }
 
-      // 塑料袋状态显示
-      const bagEl = document.getElementById('bagStatusDisplay');
-      if (summary.bagCount > 0) {
-        bagEl.innerHTML = `<span class="text-[#16A34A]">🛍️ 需要 ${summary.bagCount} 个塑料袋</span> · 费用：<span class="font-black text-[#D95B8A]">${CartEngine.formatCents(summary.bagCents)}</span>`;
-      } else {
-        bagEl.innerHTML = `<span class="text-gray-600">🌱 不需要塑料袋 ($0.00)</span>`;
-      }
+      emptyBox.classList.add('hidden');
+      checkoutSec.classList.remove('hidden');
 
-      // 折扣卡片高亮
+      listEl.innerHTML = summary.list.map(item => `
+        <div class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-14 h-14 rounded-xl border-2 border-[#3B2848] p-1.5 shrink-0 flex items-center justify-center" style="background-color: ${item.bg};">
+              ${item.svg}
+            </div>
+            <div>
+              <div class="font-black text-base text-[#3B2848] flex items-center gap-2">
+                <span>${item.zh}</span>
+                <span class="text-xs font-extrabold text-[#7C4DFF]">${item.en}</span>
+              </div>
+              <div class="text-xs sm:text-sm font-bold text-gray-500 mt-0.5">
+                单价 / Unit: <span class="text-[#16A34A]">${CartEngine.formatCents(item.unitCents)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-5">
+            <div class="flex items-center gap-1.5">
+              <button onclick="changeQty('${item.id}', -1)" class="pixel-btn btn-white w-8 h-8 text-base">-</button>
+              <span class="w-8 text-center font-black text-base">${item.qty}</span>
+              <button onclick="changeQty('${item.id}', 1)" class="pixel-btn btn-white w-8 h-8 text-base">+</button>
+            </div>
+
+            <div class="w-20 text-right font-black text-base sm:text-lg text-[#D95B8A]">
+              ${CartEngine.formatCents(item.lineCents)}
+            </div>
+
+            <button onclick="deleteItem('${item.id}')" class="pixel-btn btn-pink px-2.5 py-1.5 text-xs" title="删除商品">
+              🗑️
+            </button>
+          </div>
+        </div>
+      `).join('');
+
       document.querySelectorAll('.disc-card').forEach(btn => {
         const disc = parseInt(btn.dataset.disc, 10);
         btn.classList.toggle('btn-yellow', disc === summary.discountRate);
         btn.classList.toggle('btn-white', disc !== summary.discountRate);
       });
 
-      // 费用明细
-      document.getElementById('sumItemCount').textContent = summary.totalCount;
-      document.getElementById('sumGoodsSubtotal').textContent = CartEngine.formatCents(summary.goodsSubtotalCents);
-      document.getElementById('sumBagCount').textContent = summary.bagCount;
-      document.getElementById('sumBagFee').textContent = `+${CartEngine.formatCents(summary.bagCents)}`;
-      document.getElementById('sumDiscRate').textContent = `${summary.discountRate}% OFF`;
-      document.getElementById('sumDiscAmount').textContent = `-${CartEngine.formatCents(summary.discountCents)}`;
-      document.getElementById('sumFinalTotal').textContent = CartEngine.formatCents(summary.finalCents);
+      document.getElementById('cartSubtotal').textContent = CartEngine.formatCents(summary.subtotalCents);
+      document.getElementById('cartDiscountRate').textContent = `${summary.discountRate}% OFF`;
+      document.getElementById('cartDiscountAmount').textContent = `-${CartEngine.formatCents(summary.discountCents)}`;
+      document.getElementById('cartFinalTotal').textContent = CartEngine.formatCents(summary.finalCents);
     }
 
-    // --- 会员询问流程 ---
-    function openMemberModal() {
+    function changeQty(id, delta) {
       SoundFX.playBeep();
-      document.getElementById('memberChoiceStep').classList.remove('hidden');
-      document.getElementById('memberPhoneStep').classList.add('hidden');
-      document.getElementById('modalMemberPhoneInput').value = CartEngine.meta.memberPhone || '';
-      validatePhoneInput();
-      document.getElementById('memberModal').classList.remove('hidden');
-
-      SpeechManager.speakByMode('请问您是会员吗？', 'Are you a member?');
-    }
-
-    function chooseIsMember(isMem) {
-      SoundFX.playBeep();
-      if (!isMem) {
-        CartEngine.meta.isMember = false;
-        CartEngine.meta.memberPhone = '';
-        CartEngine.save();
-        document.getElementById('memberModal').classList.add('hidden');
-        renderServiceSummary();
-        // 自动进入塑料袋询问
-        setTimeout(() => openBagModal(), 320);
+      const next = CartEngine.getItemQty(id) + delta;
+      if (next < 1) {
+        deleteItem(id);
       } else {
-        document.getElementById('memberChoiceStep').classList.add('hidden');
-        document.getElementById('memberPhoneStep').classList.remove('hidden');
-        validatePhoneInput();
-        SpeechManager.speakByMode('请问您的手机号码是什么？', 'What is your phone number?');
-        setTimeout(() => document.getElementById('modalMemberPhoneInput').focus(), 60);
+        CartEngine.setItemQty(id, next);
+        renderCart();
       }
     }
 
-    function validatePhoneInput() {
-      const val = document.getElementById('modalMemberPhoneInput').value.trim();
-      document.getElementById('btnConfirmMemberPhone').disabled = val.length === 0;
+    function deleteItem(id) {
+      SoundFX.playError();
+      CartEngine.removeItem(id);
+      SharedUI.showToast('🗑️ 已移除商品 / Item removed');
+      renderCart();
     }
 
-    function confirmMemberPhone() {
-      const phone = document.getElementById('modalMemberPhoneInput').value.trim();
-      if (!phone) {
-        SoundFX.playError();
-        SharedUI.showToast('⚠️ 请输入会员手机号码！');
-        return;
-      }
-      SoundFX.playAdd();
-      CartEngine.meta.isMember = true;
-      CartEngine.meta.memberPhone = phone;
+    function updateMemberPhone(val) {
+      CartEngine.meta.memberPhone = val.trim();
       CartEngine.save();
-      document.getElementById('memberModal').classList.add('hidden');
-      renderServiceSummary();
-      // 自动进入塑料袋询问
-      setTimeout(() => openBagModal(), 320);
     }
 
-    // --- 塑料袋询问流程 ---
-    function openBagModal() {
-      SoundFX.playBeep();
-      document.getElementById('bagChoiceStep').classList.remove('hidden');
-      document.getElementById('bagQtyStep').classList.add('hidden');
-      document.getElementById('modalBagQtyInput').value = CartEngine.meta.bagCount > 0 ? CartEngine.meta.bagCount : 1;
-      updateBagModalPreview();
-      document.getElementById('bagModal').classList.remove('hidden');
-
-      SpeechManager.speakByMode('请问您需要塑料袋吗？', 'Do you need plastic bags?');
-    }
-
-    function chooseNeedBag(need) {
-      SoundFX.playBeep();
-      if (!need) {
-        CartEngine.meta.bagCount = 0;
-        CartEngine.save();
-        document.getElementById('bagModal').classList.add('hidden');
-        renderServiceSummary();
-      } else {
-        document.getElementById('bagChoiceStep').classList.add('hidden');
-        document.getElementById('bagQtyStep').classList.remove('hidden');
-        updateBagModalPreview();
-        SpeechManager.speakByMode('请问您需要多少个塑料袋？', 'How many plastic bags do you need?');
-        setTimeout(() => document.getElementById('modalBagQtyInput').focus(), 60);
-      }
-    }
-
-    function stepBagQty(delta) {
-      SoundFX.playBeep();
-      const input = document.getElementById('modalBagQtyInput');
-      const val = Math.max(1, Math.min(50, (parseInt(input.value, 10) || 1) + delta));
-      input.value = val;
-      updateBagModalPreview();
-    }
-
-    function updateBagModalPreview() {
-      const input = document.getElementById('modalBagQtyInput');
-      const qty = Math.max(1, parseInt(input.value, 10) || 1);
-      document.getElementById('bagModalFeePreview').textContent = CartEngine.formatCents(qty * CartEngine.BAG_UNIT_CENTS);
-    }
-
-    function confirmBagQty() {
-      const input = document.getElementById('modalBagQtyInput');
-      const qty = parseInt(input.value, 10);
-      if (isNaN(qty) || qty < 1) {
-        SoundFX.playError();
-        SharedUI.showToast('⚠️ 请输入至少 1 个塑料袋！');
-        return;
-      }
-      SoundFX.playAdd();
-      CartEngine.meta.bagCount = qty;
-      CartEngine.save();
-      document.getElementById('bagModal').classList.add('hidden');
-      renderServiceSummary();
-    }
-
-    // --- 折扣选择 ---
-    function selectDiscount(rate) {
+    function setDiscount(rate) {
       SoundFX.playAdd();
       CartEngine.meta.discountPercent = rate;
       CartEngine.save();
-      renderServiceSummary();
-
-      const msg = DISCOUNT_SPEECH[rate];
-      if (msg) {
-        SpeechManager.speakByMode(msg.zh, msg.en);
-      }
+      renderCart();
     }
 
     function proceedToPayment() {
       if (CartEngine.getTotalCount() === 0) {
         SoundFX.playError();
-        SharedUI.showToast('🛒 购物车为空，请先扫描商品！');
+        SharedUI.showToast('🛒 购物车为空，无法付款！');
         return;
       }
       SoundFX.playBeep();
@@ -415,15 +228,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       if (!SharedUI.initPage({ requireAuth: true })) return;
-
-      if (CartEngine.getTotalCount() === 0) {
-        window.location.href = 'scan.html';
-        return;
-      }
-
-      renderServiceSummary();
-      // 进入页面自动弹出会员询问弹窗并播放语音
-      setTimeout(() => openMemberModal(), 260);
+      renderCart();
     });
   </script>
 </body>

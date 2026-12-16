@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>XIANG YI'S SUPERMART - 商品扫描 | Product Scanner</title>
+  <title>Pixel Supermarket - 商品扫描 | Product Scanner</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,167 +13,142 @@
 </head>
 <body class="pb-12">
 
-  <!-- 共享顶部员工状态栏（含 中 / EN 切换按钮） -->
+  <!-- 共享顶部员工状态栏 -->
   <header id="sharedHeader" class="sticky top-0 z-40 px-3 pt-3 pb-2"></header>
 
-  <main class="max-w-7xl mx-auto px-3 sm:px-4 pt-2">
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      
-      <!-- 左侧：商品分类、搜索与商品货架 (8列) -->
-      <div class="lg:col-span-8 space-y-4">
-        <div class="pixel-box bg-[#EFE6FF] p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-lg sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
-                <span>📟</span>
-                <span>商品扫描台 / Product Scanner</span>
-              </h2>
-              <p class="text-xs sm:text-sm font-bold text-[#6B4C7A] mt-0.5">
-                点选商品听中英文发音并直接加入右侧购物车！Click items to scan!
-              </p>
-            </div>
-          </div>
-
-          <!-- 搜索框与四大分类导航 -->
-          <div class="mt-3 flex flex-col gap-2.5">
-            <div class="relative">
-              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-lg">🔍</span>
-              <input
-                type="text"
-                id="searchInput"
-                oninput="handleSearch(this.value)"
-                class="pixel-input w-full pl-10 pr-9 py-2 text-sm sm:text-base"
-                placeholder="搜索中文或英文商品，如：葡萄 / Banana / Pear..."
-              />
-              <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 font-bold">✕</button>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2" id="categoryTabs">
-              <button data-cat="all" onclick="selectCategory('all')" class="cat-tab pixel-btn btn-yellow px-3 py-1.5 text-xs sm:text-sm">
-                🌈 全部 All (<span id="allCountBadge">26</span>)
-              </button>
-              <button data-cat="fruits" onclick="selectCategory('fruits')" class="cat-tab pixel-btn btn-white px-3 py-1.5 text-xs sm:text-sm">
-                🍓 水果 Fruits
-              </button>
-              <button data-cat="vegetables" onclick="selectCategory('vegetables')" class="cat-tab pixel-btn btn-white px-3 py-1.5 text-xs sm:text-sm">
-                🥦 蔬菜 Vegetables
-              </button>
-              <button data-cat="fresh" onclick="selectCategory('fresh')" class="cat-tab pixel-btn btn-white px-3 py-1.5 text-xs sm:text-sm">
-                🦞 生鲜 Fresh Food
-              </button>
-              <button data-cat="kitchenware" onclick="selectCategory('kitchenware')" class="cat-tab pixel-btn btn-white px-3 py-1.5 text-xs sm:text-sm">
-                🍽️ 餐具 Kitchenware
-              </button>
-            </div>
-          </div>
+  <main class="max-w-6xl mx-auto px-3 sm:px-4 pt-2">
+    <!-- 顶部操作栏 -->
+    <div class="pixel-box bg-[#EFE6FF] p-4 mb-4">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-black text-[#3B2848] flex items-center gap-2">
+            <span>📟</span>
+            <span>商品扫描台 / Product Scanner</span>
+          </h2>
+          <p class="text-xs sm:text-sm font-bold text-[#6B4C7A] mt-0.5">
+            点击商品听中英文发音并加入购物车！Click items to listen &amp; scan!
+          </p>
         </div>
 
-        <!-- 商品卡片网格 -->
-        <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
-
-        <!-- 无搜索结果提示 -->
-        <div id="emptySearchState" class="hidden pixel-box bg-white p-10 text-center my-4">
-          <div class="text-4xl mb-2">🥺</div>
-          <p class="text-lg font-extrabold text-[#3B2848]">没有找到对应的商品哦 / No matching items found</p>
-          <button onclick="clearSearch()" class="pixel-btn btn-sky px-4 py-2 mt-3 text-sm">查看全部商品 / Show All</button>
+        <!-- 购物车快捷入口 -->
+        <div class="pixel-box-sm bg-[#FFF9F2] px-3.5 py-2.5 flex flex-wrap items-center justify-between md:justify-end gap-3">
+          <div class="flex items-center gap-3">
+            <div class="text-center">
+              <div class="text-[11px] font-bold text-gray-500">已选件数 / Items</div>
+              <div id="scanCartCount" class="text-lg font-black text-[#7C4DFF]">0</div>
+            </div>
+            <div class="h-7 w-0.5 bg-[#3B2848]/20"></div>
+            <div class="text-center">
+              <div class="text-[11px] font-bold text-gray-500">当前总额 / Total</div>
+              <div id="scanCartTotal" class="text-lg font-black text-[#D95B8A]">$0.00</div>
+            </div>
+          </div>
+          <button onclick="goToCartPage()" class="pixel-btn btn-mint px-4 py-2.5 text-sm sm:text-base">
+            <span>🛒</span>
+            <span>Checkout / 结算</span>
+          </button>
         </div>
       </div>
 
-      <!-- 右侧：实时购物车 Frame (4列) -->
-      <aside class="lg:col-span-4 lg:sticky lg:top-20">
-        <div class="pixel-box bg-[#FFFDF9] p-4 flex flex-col max-h-[calc(100vh-6.5rem)]">
-          <div class="flex items-center justify-between pb-3 border-b-2 border-dashed border-[#3B2848]/20">
-            <h3 class="text-base sm:text-lg font-black text-[#3B2848] flex items-center gap-1.5">
-              <span>🛒</span>
-              <span>实时购物车 / Live Cart</span>
-            </h3>
-            <button onclick="clearAllCart()" id="btnClearCart" class="hidden pixel-btn btn-white px-2.5 py-1 text-xs text-[#E11D48]">
-              🗑️ 清空
-            </button>
-          </div>
-
-          <!-- 购物车滚动明细列表 -->
-          <div id="liveCartList" class="flex-1 overflow-y-auto divide-y-2 divide-dashed divide-[#E9D5FF] my-2 pr-1 min-h-[180px] max-h-[380px]"></div>
-
-          <!-- 底部汇总与结算按钮 -->
-          <div class="pt-3 border-t-3 border-[#3B2848] space-y-3 bg-[#FFF9F2] -mx-4 -mb-4 p-4 rounded-b-[13px]">
-            <div class="flex justify-between items-center text-sm font-extrabold text-[#6B4C7A]">
-              <span>商品总件数 / Items:</span>
-              <span id="liveCartCount" class="text-lg font-black text-[#7C4DFF]">0 件</span>
-            </div>
-            <div class="flex justify-between items-baseline">
-              <span class="text-sm font-black text-[#3B2848]">商品小计 / Subtotal:</span>
-              <span id="liveCartTotal" class="text-2xl font-black text-[#D95B8A]">$0.00</span>
-            </div>
-            <button onclick="goToCartPage()" class="pixel-btn btn-mint w-full py-3 text-base sm:text-lg">
-              <span>✅</span>
-              <span>Checkout / 下一步结算</span>
-            </button>
-          </div>
+      <!-- 搜索框与四大分类导航 -->
+      <div class="mt-4 flex flex-col lg:flex-row gap-3">
+        <div class="relative flex-1">
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-lg">🔍</span>
+          <input
+            type="text"
+            id="searchInput"
+            oninput="handleSearch(this.value)"
+            class="pixel-input w-full pl-10 pr-9 py-2.5 text-sm sm:text-base"
+            placeholder="搜索中文或英文商品，如：葡萄 / Banana..."
+          />
+          <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 font-bold">✕</button>
         </div>
-      </aside>
 
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2" id="categoryTabs">
+          <button data-cat="all" onclick="selectCategory('all')" class="cat-tab pixel-btn btn-yellow px-3 py-2 text-xs sm:text-sm">
+            🌈 全部 (<span id="allCountBadge">26</span>)
+          </button>
+          <button data-cat="fruits" onclick="selectCategory('fruits')" class="cat-tab pixel-btn btn-white px-3 py-2 text-xs sm:text-sm">
+            🍓 水果 Fruits
+          </button>
+          <button data-cat="vegetables" onclick="selectCategory('vegetables')" class="cat-tab pixel-btn btn-white px-3 py-2 text-xs sm:text-sm">
+            🥦 蔬菜 Vegetables
+          </button>
+          <button data-cat="fresh" onclick="selectCategory('fresh')" class="cat-tab pixel-btn btn-white px-3 py-2 text-xs sm:text-sm">
+            🦞 生鲜 Fresh Food
+          </button>
+          <button data-cat="kitchenware" onclick="selectCategory('kitchenware')" class="cat-tab pixel-btn btn-white px-3 py-2 text-xs sm:text-sm">
+            🍽️ 餐具 Kitchenware
+          </button>
+          <a href="warehouse.html" onclick="SoundFX.playBeep()" class="pixel-btn btn-purple px-3 py-2 text-xs sm:text-sm">
+            📦 仓库管理
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 26种商品网格 -->
+    <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4"></div>
+
+    <!-- 无搜索结果提示 -->
+    <div id="emptySearchState" class="hidden pixel-box bg-white p-10 text-center my-6">
+      <div class="text-4xl mb-2">🥺</div>
+      <p class="text-lg font-extrabold text-[#3B2848]">没有找到对应的商品哦 / No matching items found</p>
+      <button onclick="clearSearch()" class="pixel-btn btn-sky px-4 py-2 mt-3 text-sm">查看全部商品 / Show All</button>
     </div>
   </main>
+
+  <!-- 数量输入弹窗 -->
+  <div id="qtyModal" class="hidden fixed inset-0 z-50 bg-[#3B2848]/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="pixel-box bg-[#FFFDF9] max-w-sm w-full p-5 sm:p-6 relative">
+      <button onclick="replayModalSpeech()" class="pixel-btn btn-yellow px-3 py-1.5 text-xs absolute top-4 right-4" title="再听一遍发音">
+        🔊 听发音
+      </button>
+
+      <div class="text-center mt-2">
+        <div id="modalProductImg" class="w-24 h-24 mx-auto rounded-2xl border-3 border-[#3B2848] bg-[#FFF0F6] flex items-center justify-center p-2 shadow-inner"></div>
+        <h3 id="modalNameZh" class="text-2xl font-black text-[#3B2848] mt-3">葡萄</h3>
+        <p id="modalNameEn" class="text-base font-extrabold text-[#7C4DFF]">Grapes</p>
+        <div class="inline-block mt-1.5 px-3 py-0.5 rounded-full bg-[#DCFCE7] border-2 border-[#3B2848] text-sm font-black text-[#16A34A]">
+          单价 / Price: <span id="modalPrice">$1.50</span>
+        </div>
+      </div>
+
+      <div class="mt-5">
+        <label class="block text-center text-xs font-extrabold text-gray-500 mb-2">
+          输入购买数量 / Enter Quantity (库存剩余: <span id="modalStockText" class="text-[#0284C7]">20</span>)
+        </label>
+        <div class="flex items-center justify-center gap-3">
+          <button type="button" onclick="adjustModalQty(-1)" class="pixel-btn btn-pink w-12 h-12 text-2xl font-black">-</button>
+          <input type="number" id="modalQtyInput" min="1" max="99" value="1" oninput="updateModalSubtotal()" class="pixel-input w-24 h-12 text-center text-2xl font-black" />
+          <button type="button" onclick="adjustModalQty(1)" class="pixel-btn btn-mint w-12 h-12 text-2xl font-black">+</button>
+        </div>
+        <div class="text-center mt-2.5 text-sm font-extrabold text-[#D95B8A]">
+          小计 / Subtotal: <span id="modalSubtotal">$1.50</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 mt-6">
+        <button type="button" onclick="closeModal()" class="pixel-btn btn-white py-3 text-sm sm:text-base">Cancel / 取消</button>
+        <button type="button" onclick="confirmModal()" class="pixel-btn btn-sky py-3 text-sm sm:text-base">Confirm / 确认</button>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
   <script>
     let currentCategory = 'all';
     let searchQuery = '';
+    let activeModalProductId = null;
 
-    const CATEGORY_SPEECH = {
-      all: { zh: '全部商品', en: 'All items' },
-      fruits: { zh: '水果', en: 'Fruits' },
-      vegetables: { zh: '蔬菜', en: 'Vegetables' },
-      fresh: { zh: '生鲜', en: 'Fresh Food' },
-      kitchenware: { zh: '餐具', en: 'Kitchenware' }
-    };
-
-    function renderLiveCart() {
+    function updateQuickCartBar() {
       const summary = CartEngine.getSummary();
-      const listEl = document.getElementById('liveCartList');
-      const clearBtn = document.getElementById('btnClearCart');
-
-      document.getElementById('liveCartCount').textContent = `${summary.totalCount} 件`;
-      document.getElementById('liveCartTotal').textContent = CartEngine.formatCents(summary.goodsSubtotalCents);
-
-      if (summary.list.length === 0) {
-        clearBtn.classList.add('hidden');
-        listEl.innerHTML = `
-          <div class="py-10 text-center text-gray-400 select-none">
-            <div class="text-4xl mb-2">🧺</div>
-            <p class="text-xs font-extrabold">点击左侧商品即可加入购物车</p>
-            <p class="text-[11px] font-bold mt-0.5">Tap items on the left to add</p>
-          </div>
-        `;
-        return;
-      }
-
-      clearBtn.classList.remove('hidden');
-      listEl.innerHTML = summary.list.map(item => `
-        <div class="py-2.5 flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
-            <div class="w-10 h-10 rounded-lg border-2 border-[#3B2848] p-1 shrink-0 flex items-center justify-center" style="background-color: ${item.bg};">
-              ${item.svg}
-            </div>
-            <div class="truncate">
-              <div class="text-xs sm:text-sm font-black text-[#3B2848] truncate">${item.zh} <span class="text-[11px] text-[#7C4DFF]">${item.en}</span></div>
-              <div class="text-[11px] font-bold text-[#16A34A]">${CartEngine.formatCents(item.unitCents)} × ${item.qty} = <span class="text-[#D95B8A] font-black">${CartEngine.formatCents(item.lineCents)}</span></div>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-1 shrink-0">
-            <button type="button" onclick="adjustCartItem('${item.id}', -1)" class="pixel-btn btn-white w-7 h-7 text-sm font-black">-</button>
-            <span class="w-6 text-center text-xs font-black">${item.qty}</span>
-            <button type="button" onclick="adjustCartItem('${item.id}', 1)" class="pixel-btn btn-mint w-7 h-7 text-sm font-black">+</button>
-            <button type="button" onclick="removeCartItem('${item.id}')" class="pixel-btn btn-pink w-7 h-7 text-xs ml-0.5" title="删除">✕</button>
-          </div>
-        </div>
-      `).join('');
+      document.getElementById('scanCartCount').textContent = summary.totalCount;
+      document.getElementById('scanCartTotal').textContent = CartEngine.formatCents(summary.subtotalCents);
     }
 
     function renderProducts() {
-      renderLiveCart();
+      updateQuickCartBar();
       const allBadge = document.getElementById('allCountBadge');
       if (allBadge) allBadge.textContent = ProductCatalog.allItems.length;
 
@@ -201,29 +176,29 @@
         const outOfStock = stockQty <= 0;
 
         return `
-          <div onclick="scanProductCard('${item.id}')" class="pixel-card p-3 flex flex-col justify-between cursor-pointer relative select-none ${outOfStock ? 'opacity-65' : ''}">
+          <div onclick="openItemModal('${item.id}')" class="pixel-card p-3 sm:p-3.5 flex flex-col justify-between cursor-pointer relative select-none ${outOfStock ? 'opacity-70' : ''}">
             ${selectedQty > 0 ? `
-              <div class="absolute -top-2 -right-2 px-2 py-0.5 rounded-full bg-[#FF85B3] border-2 border-[#3B2848] text-white text-xs font-black shadow-xs z-10">
-                ×${selectedQty}
+              <div class="absolute -top-2.5 -right-2.5 px-2.5 py-0.5 rounded-full bg-[#FF85B3] border-2 border-[#3B2848] text-white text-xs font-black shadow-xs z-10">
+                已选 ×${selectedQty}
               </div>
             ` : ''}
             <div>
-              <div class="w-16 h-16 mx-auto rounded-2xl border-2 border-[#3B2848] p-2 flex items-center justify-center" style="background-color: ${item.bg};">
+              <div class="w-16 h-16 sm:w-20 sm:h-20 mx-auto rounded-2xl border-2 border-[#3B2848] p-2 flex items-center justify-center" style="background-color: ${item.bg};">
                 ${item.svg}
               </div>
-              <div class="text-center mt-2">
-                <div class="text-base font-black text-[#3B2848] leading-tight">${item.zh}</div>
-                <div class="text-xs font-extrabold text-[#7C4DFF]">${item.en}</div>
-                <div class="text-[11px] font-bold mt-0.5 ${outOfStock ? 'text-[#E11D48]' : 'text-gray-500'}">
-                  ${outOfStock ? '缺货 / Sold Out' : `库存: ${stockQty}`}
+              <div class="text-center mt-2.5">
+                <div class="text-base sm:text-lg font-black text-[#3B2848] leading-tight">${item.zh}</div>
+                <div class="text-xs sm:text-sm font-extrabold text-[#7C4DFF]">${item.en}</div>
+                <div class="text-[11px] font-bold mt-1 ${outOfStock ? 'text-[#E11D48]' : 'text-gray-500'}">
+                  ${outOfStock ? '缺货 / Out of Stock' : `库存: ${stockQty}`}
                 </div>
               </div>
             </div>
-            <div class="mt-2.5 pt-2 border-t-2 border-dashed border-gray-200 flex items-center justify-between gap-1">
-              <span class="text-sm font-black text-[#16A34A]">${CartEngine.formatCents(priceCents)}</span>
-              <span class="pixel-btn ${outOfStock ? 'btn-white' : 'btn-sky'} px-2.5 py-0.5 text-xs">
-                ${outOfStock ? '无货' : '+1 扫描'}
-              </span>
+            <div class="mt-3 pt-2 border-t-2 border-dashed border-gray-200 flex items-center justify-between gap-1">
+              <span class="text-sm sm:text-base font-black text-[#16A34A]">${CartEngine.formatCents(priceCents)}</span>
+              <button type="button" ${outOfStock ? 'disabled' : ''} class="pixel-btn btn-sky px-2.5 py-1 text-xs">
+                ${outOfStock ? '无货' : '+ Add'}
+              </button>
             </div>
           </div>
         `;
@@ -233,12 +208,6 @@
     function selectCategory(cat) {
       SoundFX.playBeep();
       currentCategory = cat;
-
-      const speechPair = CATEGORY_SPEECH[cat];
-      if (speechPair) {
-        SpeechManager.speakBilingual(speechPair.zh, speechPair.en);
-      }
-
       document.querySelectorAll('.cat-tab').forEach(btn => {
         btn.classList.toggle('btn-yellow', btn.dataset.cat === cat);
         btn.classList.toggle('btn-white', btn.dataset.cat !== cat);
@@ -253,65 +222,103 @@
     }
 
     function clearSearch() {
-      SoundFX.playBeep();
       searchQuery = '';
       document.getElementById('searchInput').value = '';
       document.getElementById('clearSearchBtn').classList.add('hidden');
       renderProducts();
     }
 
-    function scanProductCard(productId) {
+    function openItemModal(productId) {
       const product = ProductCatalog.getById(productId);
       if (!product) return;
 
+      SoundFX.playBeep();
       SpeechManager.speakBilingual(product.zh, product.en);
 
       const stockQty = ProductCatalog.getStock(productId);
       if (stockQty <= 0) {
         SoundFX.playError();
-        SharedUI.showToast(`📦 ${product.zh} 暂时缺货！`);
+        SharedUI.showToast(`📦 ${product.zh} 暂时缺货！可前往「仓库管理」补货哦`);
         return;
       }
 
-      const added = CartEngine.addOne(productId);
-      if (!added) {
-        SoundFX.playError();
-        SharedUI.showToast(`⚠️ 已达到最大库存 (${stockQty} 件)！`);
-        return;
-      }
+      activeModalProductId = productId;
+      const unitCents = ProductCatalog.getPriceCents(productId);
+      const existingQty = CartEngine.getItemQty(productId);
 
-      SoundFX.playAdd();
-      renderProducts();
+      const imgBox = document.getElementById('modalProductImg');
+      imgBox.innerHTML = product.svg;
+      imgBox.style.backgroundColor = product.bg;
+
+      document.getElementById('modalNameZh').textContent = product.zh;
+      document.getElementById('modalNameEn').textContent = product.en;
+      document.getElementById('modalPrice').textContent = CartEngine.formatCents(unitCents);
+      document.getElementById('modalStockText').textContent = stockQty;
+
+      const input = document.getElementById('modalQtyInput');
+      input.max = stockQty;
+      input.value = existingQty > 0 ? Math.min(existingQty, stockQty) : 1;
+      updateModalSubtotal();
+
+      document.getElementById('qtyModal').classList.remove('hidden');
     }
 
-    function adjustCartItem(productId, delta) {
-      const current = CartEngine.getItemQty(productId);
-      const next = current + delta;
-      if (next <= 0) {
-        removeCartItem(productId);
+    function replayModalSpeech() {
+      if (!activeModalProductId) return;
+      const p = ProductCatalog.getById(activeModalProductId);
+      if (p) SpeechManager.speakBilingual(p.zh, p.en);
+    }
+
+    function adjustModalQty(delta) {
+      SoundFX.playBeep();
+      const input = document.getElementById('modalQtyInput');
+      const maxStock = activeModalProductId ? Math.max(1, ProductCatalog.getStock(activeModalProductId)) : 99;
+      let val = parseInt(input.value, 10) || 1;
+      input.value = Math.max(1, Math.min(maxStock, val + delta));
+      updateModalSubtotal();
+    }
+
+    function updateModalSubtotal() {
+      if (!activeModalProductId) return;
+      const input = document.getElementById('modalQtyInput');
+      let val = parseInt(input.value, 10);
+      if (isNaN(val) || val < 1) val = 1;
+      const unitCents = ProductCatalog.getPriceCents(activeModalProductId);
+      document.getElementById('modalSubtotal').textContent = CartEngine.formatCents(unitCents * val);
+    }
+
+    function closeModal() {
+      SoundFX.playBeep();
+      activeModalProductId = null;
+      document.getElementById('qtyModal').classList.add('hidden');
+    }
+
+    function confirmModal() {
+      if (!activeModalProductId) return;
+      const input = document.getElementById('modalQtyInput');
+      const qty = parseInt(input.value, 10);
+      const maxStock = ProductCatalog.getStock(activeModalProductId);
+
+      if (isNaN(qty) || qty < 1) {
+        SoundFX.playError();
+        SharedUI.showToast('⚠️ 数量必须大于等于 1 / Quantity must be >= 1');
+        input.value = 1;
+        updateModalSubtotal();
         return;
       }
-      const maxStock = ProductCatalog.getStock(productId);
-      if (next > maxStock) {
+      if (qty > maxStock) {
         SoundFX.playError();
         SharedUI.showToast(`⚠️ 超过库存上限 (${maxStock} 件)！`);
+        input.value = maxStock;
+        updateModalSubtotal();
         return;
       }
-      SoundFX.playBeep();
-      CartEngine.setItemQty(productId, next);
-      renderProducts();
-    }
 
-    function removeCartItem(productId) {
-      SoundFX.playError();
-      CartEngine.removeItem(productId);
-      renderProducts();
-    }
-
-    function clearAllCart() {
-      SoundFX.playError();
-      SpeechManager.speakByMode('已清空购物车', 'Cart cleared');
-      CartEngine.resetForNextCustomer();
+      const product = ProductCatalog.getById(activeModalProductId);
+      CartEngine.setItemQty(activeModalProductId, qty);
+      SoundFX.playAdd();
+      SharedUI.showToast(`✅ 已更新：${product.zh} × ${qty}`);
+      closeModal();
       renderProducts();
     }
 
@@ -319,7 +326,6 @@
       if (CartEngine.getTotalCount() === 0) {
         SoundFX.playError();
         SharedUI.showToast('🛒 购物车还是空的哦，先扫描商品吧！/ Cart is empty!');
-        SpeechManager.speakByMode('购物车还是空的哦，请先扫描商品', 'Your cart is empty, please scan items first');
         return;
       }
       SoundFX.playBeep();

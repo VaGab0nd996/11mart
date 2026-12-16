@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>XIANG YI'S SUPERMART - 结账成功 | Payment Successful</title>
+  <title>Pixel Supermarket - 结账成功 | Payment Successful</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -49,7 +49,7 @@
       <div class="receipt-paper max-w-md mx-auto my-6 text-left">
         <div class="p-4 sm:p-5 space-y-2 text-xs sm:text-sm font-bold text-[#3B2848]">
           <div class="text-center border-b-2 border-dashed border-[#3B2848]/30 pb-2 mb-2">
-            <div class="font-pixel text-xs text-[#FF85B3]">XIANG YI'S SUPERMART</div>
+            <div class="font-pixel text-xs text-[#FF85B3]">PIXEL SUPERMARKET</div>
             <div class="text-[11px] text-gray-500 mt-0.5">交易小票 / TRANSACTION RECEIPT</div>
           </div>
 
@@ -62,10 +62,6 @@
             <span id="recItemCount" class="font-black">0 件</span>
           </div>
           <div class="flex justify-between">
-            <span class="text-gray-500">塑料袋 / Plastic Bags:</span>
-            <span id="recBags" class="font-black">0 个 ($0.00)</span>
-          </div>
-          <div class="flex justify-between">
             <span class="text-gray-500">会员号码 / Member:</span>
             <span id="recMemberPhone" class="font-black">-</span>
           </div>
@@ -76,7 +72,7 @@
 
           <div class="border-t-2 border-dashed border-[#3B2848]/30 my-2 pt-2 space-y-1.5">
             <div class="flex justify-between">
-              <span class="text-gray-500">总金额(含袋) / Subtotal:</span>
+              <span class="text-gray-500">商品总金额 / Subtotal:</span>
               <span id="recSubtotal">$0.00</span>
             </div>
             <div class="flex justify-between text-[#16A34A]">
@@ -111,7 +107,6 @@
   <script>
     function startNewCustomer() {
       SoundFX.playBeep();
-      SpeechManager.speakByMode('欢迎下一位顾客', 'Welcome next customer');
       CartEngine.resetForNextCustomer();
       StorageManager.remove(StorageManager.KEYS.LAST_RECEIPT);
       window.location.href = 'scan.html';
@@ -127,13 +122,9 @@
         return;
       }
 
-      const bagCount = receipt.bagCount || 0;
-      const bagCents = receipt.bagCents || 0;
-
       document.getElementById('recStaffName').textContent = receipt.staffName || staff.name;
       document.getElementById('recItemCount').textContent = `${receipt.totalCount} 件 / items`;
-      document.getElementById('recBags').textContent = `${bagCount} 个 (${CartEngine.formatCents(bagCents)})`;
-      document.getElementById('recMemberPhone').textContent = receipt.memberPhone || '非会员 / Guest';
+      document.getElementById('recMemberPhone').textContent = receipt.memberPhone || '普通顾客 / Guest';
       document.getElementById('recPayMethod').textContent = receipt.method;
       document.getElementById('recSubtotal').textContent = CartEngine.formatCents(receipt.subtotalCents);
       document.getElementById('recDiscount').textContent = `-${CartEngine.formatCents(receipt.discountCents)} (${receipt.discountRate}% OFF)`;
@@ -145,7 +136,7 @@
         ? `完成现金找零挑战！获得 +${receipt.earnedStars} 颗星星奖励！`
         : `收银完成！获得 +${receipt.earnedStars} 颗星星奖励！`;
 
-      SpeechManager.speakByMode('付款成功，感谢光临，欢迎再次光临！', 'Payment successful! Thank you, welcome again!');
+      SpeechManager.speakBilingual('付款成功，感谢光临！', 'Payment successful! Thank you!');
     });
   </script>
 </body>
