@@ -304,7 +304,7 @@ const SpeechManager = {
     { pattern: /店长/g, replacement: '店掌' }
   ],
   PRONUNCIATION_RULES_EN: [
-    { pattern: /\byiyi\b/gi, replacement: 'ee ee' }
+    { pattern: /\byiyi\b/gi, replacement: 'e e' }
   ],
 
   normalizeText(text, langCode) {
