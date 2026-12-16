@@ -1,282 +1,66 @@
 /**
- * ==========================================================================
- * XIANG YI'S SUPERMART - 共享核心模块 (app.js)
- * 支持：Google Sheet 云端双向自动同步 + iOS Safari 兼容性增强版双语语音引擎
- * ==========================================================================
- */
-
-const StorageManager = {
-  KEYS: {
-    STAFF: 'ps_staff_info',
-    WAREHOUSE_ADMIN: 'ps_warehouse_admin',
-    PRICES: 'ps_product_prices',
-    STOCK: 'ps_product_stock',
-    CUSTOM_PRODUCTS: 'ps_custom_products',
-    DELETED_PRODUCTS: 'ps_deleted_products',
-    CART: 'ps_cart_items',
-    META: 'ps_checkout_meta',
-    LAST_RECEIPT: 'ps_last_receipt',
-    REWARDS: 'ps_rewards_data',
-    LANG: 'ps_interface_lang',
-    SHEET_URL: 'ps_google_sheet_url',
-    LAST_SYNC_TIME: 'ps_last_sync_time'
-  },
-
-  get(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (e) {
-      return fallback;
-    }
-  },
-
-  set(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {
-      console.warn('Storage write failed', e);
-    }
-  },
-
-  remove(key) {
-    try {
-      localStorage.removeItem(key);
-    } catch (e) {}
-  }
-};
-
-/**
- * Google Sheet 云端双向读写同步管理器 (CloudSyncManager)
- */
-const CloudSyncManager = {
-  isSyncing: false,
-
-  captureUrlParam() {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlParam = params.get('sheetUrl');
-      if (urlParam && urlParam.startsWith('https://script.google.com/')) {
-        this.setSheetUrl(urlParam.trim());
-        params.delete('sheetUrl');
-        const cleanSearch = params.toString();
-        const newUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '');
-        window.history.replaceState({}, '', newUrl);
-      }
-    } catch (e) {}
-  },
-
-  getSheetUrl() {
-    return StorageManager.get(StorageManager.KEYS.SHEET_URL, '');
-  },
-
-  setSheetUrl(url) {
-    const clean = String(url || '').trim();
-    if (!clean) {
-      StorageManager.remove(StorageManager.KEYS.SHEET_URL);
-    } else {
-      StorageManager.set(StorageManager.KEYS.SHEET_URL, clean);
-    }
-  },
-
-  async pullFromCloud({ silent = true, onUpdated = null } = {}) {
-    const url = this.getSheetUrl();
-    if (!url) {
-      if (!silent) SharedUI.showToast('⚠️ 请先粘贴并保存 Google Apps Script 网址！');
-      return false;
-    }
-    if (this.isSyncing) return false;
-
-    this.isSyncing = true;
-    try {
-      const sep = url.includes('?') ? '&' : '?';
-      const res = await fetch(`${url}${sep}action=pull&t=${Date.now()}`, {
-        method: 'GET',
-        redirect: 'follow'
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-
-      const text = await res.text();
-      let data = null;
-      try {
-        data = JSON.parse(text);
-      } catch (parseErr) {
-        throw new Error('返回内容不是 JSON，请检查 Apps Script 权限是否选了「任何人 Anyone」');
-      }
-
-      if (!data || !data.ok) throw new Error('云端返回状态异常');
-
-      if (!data.hasData) {
-        this.isSyncing = false;
-        const pushed = await this.pushToCloud({ silent });
-        return pushed;
-      }
-
-      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
-      const cloudIds = new Set();
-      const newPrices = {};
-      const newStock = {};
-      const newCustom = [];
-
-      data.products.forEach(p => {
-        if (!p.id) return;
-        cloudIds.add(p.id);
-        newPrices[p.id] = Math.max(10, Math.round(Number(p.priceCents) || 150));
-        newStock[p.id] = Math.max(0, Math.floor(Number(p.stock) || 0));
-
-        if (!baseIds.has(p.id)) {
-          newCustom.push({
-            id: p.id,
-            category: p.category || 'fruits',
-            zh: p.zh || '新商品',
-            en: p.en || 'New Item',
-            bg: p.bg || '#FFE4E6',
-            svg: ProductCatalog.generatePixelIcon(`${p.en}_${p.id}`)
-          });
-        }
-      });
-
-      const newDeleted = ProductCatalog.ITEMS
-        .filter(item => !cloudIds.has(item.id))
-        .map(item => item.id);
-
-      StorageManager.set(StorageManager.KEYS.PRICES, newPrices);
-      StorageManager.set(StorageManager.KEYS.STOCK, newStock);
-      StorageManager.set(StorageManager.KEYS.CUSTOM_PRODUCTS, newCustom);
-      StorageManager.set(StorageManager.KEYS.DELETED_PRODUCTS, newDeleted);
-
-      if (data.rewards) {
-        const localRewards = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
-        const mergedRewards = {
-          stars: Math.max(Number(data.rewards.stars) || 0, Number(localRewards.stars) || 0),
-          orders: Math.max(Number(data.rewards.orders) || 0, Number(localRewards.orders) || 0)
-        };
-        StorageManager.set(StorageManager.KEYS.REWARDS, mergedRewards);
-      }
-
-      StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
-      ProductCatalog.initPrices();
-
-      if (!silent) {
-        SharedUI.showToast(`☁️ 拉取成功！共同步 ${data.products.length} 件商品`);
-      }
-      if (typeof onUpdated === 'function') {
-        onUpdated();
-      }
-      return true;
-    } catch (err) {
-      console.warn('Cloud pull failed:', err);
-      if (!silent) {
-        SharedUI.showToast(`⚠️ 拉取失败：${err.message || '请确认脚本已发布且权限为任何人(Anyone)'}`);
-      }
-      return false;
-    } finally {
-      this.isSyncing = false;
-    }
-  },
-
-  async pushToCloud({ silent = true } = {}) {
-    const url = this.getSheetUrl();
-    if (!url) {
-      if (!silent) SharedUI.showToast('⚠️ 请先粘贴 Google Apps Script 网址！');
-      return false;
-    }
-
-    try {
-      ProductCatalog.initPrices();
-      const baseIds = new Set(ProductCatalog.ITEMS.map(i => i.id));
-      const productsPayload = ProductCatalog.allItems.map(item => ({
-        id: item.id,
-        category: item.category,
-        zh: item.zh,
-        en: item.en,
-        priceCents: ProductCatalog.getPriceCents(item.id),
-        stock: ProductCatalog.getStock(item.id),
-        bg: item.bg || '#FFE4E6',
-        isCustom: !baseIds.has(item.id)
-      }));
-
-      const rewardsPayload = StorageManager.get(StorageManager.KEYS.REWARDS, { stars: 0, orders: 0 });
-      const bodyStr = JSON.stringify({
-        action: 'push',
-        products: productsPayload,
-        rewards: rewardsPayload
-      });
-
-      await fetch(url, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: bodyStr
-      });
-
-      StorageManager.set(StorageManager.KEYS.LAST_SYNC_TIME, new Date().toLocaleTimeString());
-      if (!silent) {
-        SharedUI.showToast(`✅ 已发送 ${productsPayload.length} 件商品与积分到 Google Sheet！请刷新表格查看`);
-      }
-      return true;
-    } catch (err) {
-      console.warn('Cloud push failed:', err);
-      if (!silent) {
-        SharedUI.showToast(`⚠️ 上传失败：${err.message || '网络请求异常'}`);
-      }
-      return false;
-    }
-  }
-};
-
-/**
- * 8-bit 复古音效 (Tone.js)
+ * 纯净低噪点复古音效（原生 Web Audio API，解决 iOS 上 Tone.js 与语音冲突产生的爆音杂音）
  */
 const SoundFX = {
-  synth: null,
-  init() {
-    if (!this.synth && typeof Tone !== 'undefined') {
-      this.synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: 'square' },
-        envelope: { attack: 0.01, decay: 0.1, sustain: 0.05, release: 0.1 },
-        volume: -14
-      }).toDestination();
+  ctx: null,
+  getContext() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+      }
     }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  },
+  playTone(freq, duration = 0.08, delay = 0, type = 'triangle', peakGain = 0.12) {
+    try {
+      // 如果当前正在播报语音，跳过按键音效，避免 iOS 音频通道冲突产生杂音
+      if ('speechSynthesis' in window && window.speechSynthesis.speaking) return;
+      const ctx = this.getContext();
+      if (!ctx) return;
+
+      const startTime = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+
+      // 使用平滑淡入淡出包络，彻底消除 iOS 扬声器噼啪爆音
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.01);
+    } catch (e) {}
   },
   playBeep() {
-    try {
-      this.init();
-      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
-      this.synth.triggerAttackRelease('C6', '16n');
-    } catch (e) {}
+    this.playTone(880, 0.07, 0, 'triangle', 0.1);
   },
   playAdd() {
-    try {
-      this.init();
-      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
-      const now = Tone.now();
-      this.synth.triggerAttackRelease('E5', '16n', now);
-      this.synth.triggerAttackRelease('G5', '16n', now + 0.07);
-    } catch (e) {}
+    this.playTone(659.25, 0.07, 0, 'triangle', 0.11);
+    this.playTone(783.99, 0.09, 0.07, 'triangle', 0.11);
   },
   playSuccess() {
-    try {
-      this.init();
-      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
-      const now = Tone.now();
-      this.synth.triggerAttackRelease('C5', '16n', now);
-      this.synth.triggerAttackRelease('E5', '16n', now + 0.08);
-      this.synth.triggerAttackRelease('G5', '16n', now + 0.16);
-      this.synth.triggerAttackRelease('C6', '8n', now + 0.24);
-    } catch (e) {}
+    this.playTone(523.25, 0.08, 0, 'triangle', 0.12);
+    this.playTone(659.25, 0.08, 0.08, 'triangle', 0.12);
+    this.playTone(783.99, 0.08, 0.16, 'triangle', 0.12);
+    this.playTone(1046.5, 0.18, 0.24, 'triangle', 0.14);
   },
   playError() {
-    try {
-      this.init();
-      if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') Tone.start();
-      this.synth.triggerAttackRelease('A3', '8n');
-    } catch (e) {}
+    this.playTone(220, 0.14, 0, 'sine', 0.12);
   }
 };
 
 /**
- * 中英文双语语音播报引擎 (iOS Safari 兼容性增强版)
+ * 中英文双语语音播报引擎 (iOS Safari 无感自动播放 + 发音修正)
  */
 const SpeechManager = {
   lang: StorageManager.get(StorageManager.KEYS.LANG, 'zh'),
@@ -293,7 +77,7 @@ const SpeechManager = {
     { pattern: /店长/g, replacement: '店掌' }
   ],
   PRONUNCIATION_RULES_EN: [
-    { pattern: /\byiyi\b/gi, replacement: 'e e' }
+    { pattern: /\byiyi\b/gi, replacement: 'ee ee' }
   ],
 
   normalizeText(text, langCode) {
@@ -326,32 +110,29 @@ const SpeechManager = {
     if (this.gestureBound) return;
     this.gestureBound = true;
 
-    const unlock = async () => {
+    const unlock = () => {
       this.gestureUnlocked = true;
-      try {
-        if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
-          await Tone.start();
-        }
-      } catch (e) {}
+      SoundFX.getContext();
 
-      // 如果页面加载时有因 iOS 自动播放拦截而挂起的语音，在用户首次触屏时补播
-      if (this.pendingUtteranceQueue.length > 0 && 'speechSynthesis' in window) {
-        const queued = [...this.pendingUtteranceQueue];
-        this.pendingUtteranceQueue = [];
+      // 在首次用户触碰屏幕时同步唤醒 iOS 语音引擎并补播开场队列
+      if ('speechSynthesis' in window) {
         try {
           if (window.speechSynthesis.paused) {
             window.speechSynthesis.resume();
           }
-          if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+          if (this.pendingUtteranceQueue.length > 0) {
+            const queued = [...this.pendingUtteranceQueue];
+            this.pendingUtteranceQueue = [];
+            window.speechSynthesis.cancel();
             queued.forEach(fn => fn());
           }
         } catch (e) {}
       }
     };
 
-    document.addEventListener('touchstart', unlock, { passive: true });
-    document.addEventListener('pointerdown', unlock, { passive: true });
-    document.addEventListener('click', unlock, { passive: true });
+    document.addEventListener('touchstart', unlock, { passive: true, capture: true });
+    document.addEventListener('pointerdown', unlock, { passive: true, capture: true });
+    document.addEventListener('click', unlock, { passive: true, capture: true });
   },
 
   pickBestVoice(langPrefix) {
@@ -366,7 +147,6 @@ const SpeechManager = {
       if (!v || !v.lang) return false;
       const l = v.lang.toLowerCase();
       if (prefix.startsWith('zh')) {
-        // 严格筛选普通话/国语，排除粤语 zh-hk / zh-mo
         return l === 'zh-cn' || l === 'zh-tw' || l === 'zh-sg' || l.startsWith('zh-cmn');
       }
       return l.startsWith(prefix);
@@ -462,16 +242,19 @@ const SpeechManager = {
     const playAction = () => {
       try {
         const u = this.createUtterance(text, targetLang);
+        u.onstart = () => {
+          this.pendingUtteranceQueue = [];
+        };
         window.speechSynthesis.speak(u);
       } catch (e) {}
     };
 
-    // 如果尚未发生过本页手势，先加入待播队列，同时尝试立即播放（支持 Chrome 自动播放与 Safari 首次触摸补播）
     if (!this.gestureUnlocked) {
       this.pendingUtteranceQueue = [playAction];
+      playAction();
+    } else {
+      setTimeout(playAction, 40);
     }
-
-    setTimeout(playAction, 40);
   },
 
   speakByMode(zhText, enText) {
@@ -492,6 +275,10 @@ const SpeechManager = {
         const enUtterance = this.createUtterance(enText, 'en-US');
         let enStarted = false;
 
+        zhUtterance.onstart = () => {
+          this.pendingUtteranceQueue = [];
+        };
+
         const triggerEn = () => {
           if (enStarted) return;
           enStarted = true;
@@ -509,7 +296,6 @@ const SpeechManager = {
         zhUtterance.onend = triggerEn;
         zhUtterance.onerror = triggerEn;
 
-        // 兜底定时器：防止 iOS Safari 偶尔不触发 onend 导致英文未播报
         const estimatedZhMs = Math.max(900, String(zhText).length * 260 + 400);
         this.fallbackTimer = setTimeout(triggerEn, estimatedZhMs);
 
@@ -519,9 +305,10 @@ const SpeechManager = {
 
     if (!this.gestureUnlocked) {
       this.pendingUtteranceQueue = [playBilingualAction];
+      playBilingualAction();
+    } else {
+      setTimeout(playBilingualAction, 40);
     }
-
-    setTimeout(playBilingualAction, 40);
   }
 };
 
@@ -978,10 +765,102 @@ const CartEngine = {
 };
 
 /**
- * 多页面公共顶部栏、鉴权与自动云端拉取 (SharedUI)
+ * 多页面公共顶部栏、鉴权、自动云端拉取与无刷新页面路由 (SharedUI)
+ * 通过无刷新接管同域 .html 跳转，保持 iOS Safari 语音引擎持续激活，实现新页面 100% 自动播报！
  */
 const SharedUI = {
+  routerInstalled: false,
+  isNavigating: false,
+
+  installSeamlessRouter() {
+    if (this.routerInstalled) return;
+    this.routerInstalled = true;
+
+    // 1. 拦截页面内所有相对链接点击 (<a href="scan.html"> 等)
+    document.addEventListener('click', (e) => {
+      const anchor = e.target.closest('a[href]');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('http') || href.startsWith('#') || href.startsWith('mailto:')) return;
+      if (href.endsWith('.html') || href.includes('.html?')) {
+        e.preventDefault();
+        this.navigateTo(href);
+      }
+    });
+
+    // 2. 拦截 JS 中的 window.location.href = 'xxx.html' 赋值跳转
+    try {
+      const locProto = Object.getPrototypeOf(window.location);
+      const hrefDesc = Object.getOwnPropertyDescriptor(locProto, 'href') || Object.getOwnPropertyDescriptor(window.Location.prototype, 'href');
+      if (hrefDesc && hrefDesc.set) {
+        const nativeHrefSet = hrefDesc.set;
+        Object.defineProperty(window.location, 'href', {
+          configurable: true,
+          get: hrefDesc.get,
+          set: (val) => {
+            const target = String(val || '');
+            if (target && !target.startsWith('http') && (target.endsWith('.html') || target.includes('.html?'))) {
+              SharedUI.navigateTo(target);
+              return;
+            }
+            nativeHrefSet.call(window.location, val);
+          }
+        });
+      }
+    } catch (e) {
+      // 若部分浏览器不允许重定义 location.href，仍可通过点击事件与手动调用无缝跳转
+    }
+
+    window.addEventListener('popstate', () => {
+      const currentFile = window.location.pathname.split('/').pop() || 'index.html';
+      this.navigateTo(currentFile, { pushHistory: false });
+    });
+  },
+
+  async navigateTo(url, { pushHistory = true } = {}) {
+    if (this.isNavigating) return;
+    this.isNavigating = true;
+
+    try {
+      // 保留当前页面正在播放的过渡语音，仅清理定时器
+      if (SpeechManager.currentTimer) clearTimeout(SpeechManager.currentTimer);
+      if (SpeechManager.fallbackTimer) clearTimeout(SpeechManager.fallbackTimer);
+
+      const res = await fetch(url, { cache: 'no-cache' });
+      if (!res.ok) throw new Error('Fetch failed');
+      const htmlText = await res.text();
+
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(htmlText, 'text/html');
+
+      document.title = doc.title || document.title;
+      document.body.className = doc.body.className;
+      document.body.innerHTML = doc.body.innerHTML;
+
+      if (pushHistory) {
+        window.history.pushState({}, '', url);
+      }
+
+      // 执行目标页面内的内联 <script> 并触发 DOMContentLoaded 初始化新页面
+      const inlineScripts = Array.from(doc.querySelectorAll('script:not([src])'));
+      for (const oldScript of inlineScripts) {
+        const newScript = document.createElement('script');
+        newScript.textContent = oldScript.textContent;
+        document.body.appendChild(newScript);
+      }
+
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      window.scrollTo(0, 0);
+    } catch (err) {
+      // 本地 file:// 协议下 fetch 可能受限，自动回退到原生跳转
+      window.location.assign(url);
+    } finally {
+      this.isNavigating = false;
+    }
+  },
+
   initPage(options = { requireAuth: true, autoPullCloud: true }) {
+    this.installSeamlessRouter();
     CloudSyncManager.captureUrlParam();
     ProductCatalog.initPrices();
     CartEngine.init();
@@ -990,12 +869,15 @@ const SharedUI = {
 
     const staff = StorageManager.get(StorageManager.KEYS.STAFF, null);
     if (options.requireAuth && (!staff || !staff.name)) {
-      window.location.href = 'index.html';
+      this.navigateTo('index.html');
       return null;
     }
 
     if (options.requireAuth && staff) {
       this.renderHeader(staff);
+    } else {
+      const headerEl = document.getElementById('sharedHeader');
+      if (headerEl) headerEl.innerHTML = '';
     }
 
     if (options.autoPullCloud !== false && CloudSyncManager.getSheetUrl()) {
@@ -1064,7 +946,7 @@ const SharedUI = {
     SoundFX.playBeep();
     SpeechManager.stop();
     StorageManager.remove(StorageManager.KEYS.STAFF);
-    window.location.href = 'index.html';
+    this.navigateTo('index.html');
   },
 
   showToast(message) {
